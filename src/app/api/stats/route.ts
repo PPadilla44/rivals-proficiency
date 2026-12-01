@@ -1,16 +1,20 @@
 import { getDb } from "@/db";
 import { getCachedSearch } from "@/app/stats/search-cache";
 import { parseRange } from "@/server/dashboard";
-import { buildAdminStats, parseView, statsToken, tokenMatches, type SearchPart } from "@/server/admin-stats";
-import { searchConsoleConfigured } from "@/server/search-console";
+import { buildAdminStats, parseView, statsToken, tokenMatches, type PageQueriesPart, type SearchPart } from "@/server/admin-stats";
+import { getPageQueries, searchConsoleConfigured, validPagePath } from "@/server/search-console";
 
 const HEADERS = { "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" };
+const bad = (error: string) => Response.json({ error }, { status: 400, headers: HEADERS });
 
 /**
  * The /stats numbers as JSON, for reading them away from the site (for example from a phone, through Claude).
  *
  *   GET /api/stats?view=overview|features|sources|cohorts|problems|search  (default: all)&range=7|30|all  (default 7)
  *   Authorization: Bearer <STATS_TOKEN>
+ *
+ * With view=search you can add &page=/calculator (a site path) to also get that page's own search totals and its top
+ * 15 queries, and &days=7|28 (default 7) for how far back that page lookup goes.
  *
  * Off (404) until STATS_TOKEN is set in Vercel to something at least 24 characters long. Aggregates only, with the
  * same owner exclusion as /stats. The token goes in a header, never in the URL, so it stays out of logs and history.
@@ -23,6 +27,23 @@ export async function GET(req: Request) {
   }
 
   const url = new URL(req.url);
+  const view = parseView(url.searchParams.get("view"));
+  const page = url.searchParams.get("page");
+  const days = url.searchParams.get("days") === "28" ? 28 : 7;
+  if (page !== null) {
+    if (view !== "search") return bad("page needs view=search");
+    if (!validPagePath(page)) return bad("page must be a site path such as /calculator");
+  }
+
+  const pageQueries = async (): Promise<PageQueriesPart> => {
+    if (!searchConsoleConfigured()) return { state: "off" };
+    try {
+      return { state: "ok", ...(await getPageQueries(page ?? "/", { days })) };
+    } catch (e) {
+      console.error("stats api page queries failed", e);
+      return { state: "failed" };
+    }
+  };
   const search = async (): Promise<SearchPart> => {
     if (!searchConsoleConfigured()) return { state: "off" };
     try {
@@ -35,9 +56,10 @@ export async function GET(req: Request) {
   };
 
   const data = await buildAdminStats(getDb(), {
-    view: parseView(url.searchParams.get("view")),
+    view,
     range: parseRange(url.searchParams.get("range")),
     search,
+    pageQueries: page !== null ? pageQueries : undefined,
   });
   return Response.json(data, { headers: HEADERS });
 }

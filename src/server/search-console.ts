@@ -104,14 +104,22 @@ async function connect(opts: Opts) {
   }
 
   const at = (daysAgo: number) => day(new Date(now.getTime() - daysAgo * 86_400_000));
-  const query = async (startDate: string, endDate: string, dimensions: string[], rowLimit: number) =>
+  // `pageRegex` limits the answer to pages whose address matches it.
+  const query = async (startDate: string, endDate: string, dimensions: string[], rowLimit: number, pageRegex?: string) =>
     (
       await json<{ rows?: Row[] }>(
         await f(`${API}/sites/${encodeURIComponent(site)}/searchAnalytics/query`, {
           method: "POST",
           headers: { ...auth, "content-type": "application/json" },
           // "all" includes the most recent days, which Google still marks as preliminary.
-          body: JSON.stringify({ startDate, endDate, dimensions, rowLimit, dataState: "all" }),
+          body: JSON.stringify({
+            startDate,
+            endDate,
+            dimensions,
+            rowLimit,
+            dataState: "all",
+            ...(pageRegex ? { dimensionFilterGroups: [{ filters: [{ dimension: "page", operator: "includingRegex", expression: pageRegex }] }] } : {}),
+          }),
         }),
         "Search Console query",
       )
@@ -166,6 +174,50 @@ export async function searchSection(opts: { now?: Date; fetchFn?: Fetch; retryDe
     console.error("search console failed", e);
     return [`**Google Search**`, `Could not be read today (${e instanceof Error ? e.message.slice(0, 120) : "unknown error"})`];
   }
+}
+
+/** A site path such as /calculator: it starts with a slash, then letters, digits, hyphens, underscores and slashes only. */
+export const validPagePath = (p: string) => /^\/[A-Za-z0-9_/-]{0,99}$/.test(p);
+
+const ctr = (clicks: number, impressions: number) => (impressions > 0 ? Math.round((clicks / impressions) * 1000) / 1000 : null);
+
+export type PageQueries = {
+  path: string;
+  /** Inclusive dates (YYYY-MM-DD) of the days reported, ending yesterday. */
+  from: string;
+  to: string;
+  totals: SearchTotals & { ctr: number | null };
+  /** The searches that showed this page, most clicks first. */
+  queries: { query: string; clicks: number; impressions: number; ctr: number | null; position: number }[];
+};
+
+/**
+ * The searches behind one page: its own totals and its top 15 queries over the last `days` days ending yesterday.
+ * The path must pass validPagePath; it is matched as the whole address, with or without a trailing slash, so
+ * /calculator does not pick up other pages that merely start with it.
+ */
+export async function getPageQueries(path: string, opts: Opts & { days?: number } = {}): Promise<PageQueries> {
+  if (!validPagePath(path)) throw new Error("not a page path");
+  const days = opts.days ?? 7;
+  const { at, query } = await connect(opts);
+  const [from, to] = [at(days), at(1)];
+  const trimmed = path.replace(/\/+$/, "");
+  const regex = `^https?://[^/]+${trimmed}/?$`; // for "/" the trimmed path is empty, which matches the home page
+  const [total, rows] = await Promise.all([query(from, to, [], 1, regex), query(from, to, ["query"], 15, regex)]);
+  const t = totals(total);
+  return {
+    path,
+    from,
+    to,
+    totals: { ...t, ctr: ctr(t.clicks, t.impressions) },
+    queries: (rows ?? []).map((r) => ({
+      query: r.keys?.[0] ?? "",
+      clicks: r.clicks,
+      impressions: r.impressions,
+      ctr: ctr(r.clicks, r.impressions),
+      position: r.position,
+    })),
+  };
 }
 
 export type SearchDay = { day: string; clicks: number; impressions: number };

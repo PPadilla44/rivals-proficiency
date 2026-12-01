@@ -3,7 +3,7 @@ import type { AnyDb } from "./board";
 import { getCohorts, getDashboard, getSources, type CohortWeek, type DashRange, type Dashboard, type Sources } from "./dashboard";
 import { getFeatures, type Features } from "./features";
 import { getProblems, type ProblemRow } from "./alerts";
-import type { SearchReport } from "./search-console";
+import type { PageQueries, SearchReport } from "./search-console";
 
 /** A token shorter than this is treated as not set, so the route cannot be left guarded by a weak one. */
 export const MIN_TOKEN_LENGTH = 24;
@@ -35,6 +35,9 @@ export type SearchPart =
   | { state: "ok"; report: SearchReport; daily: { day: string; clicks: number; impressions: number }[] }
   | { state: "off" | "failed" };
 
+/** One page's own search totals and top queries, for `?view=search&page=/calculator`. */
+export type PageQueriesPart = ({ state: "ok" } & PageQueries) | { state: "off" | "failed" };
+
 export type AdminStats = {
   generatedAt: string;
   range: DashRange;
@@ -45,6 +48,8 @@ export type AdminStats = {
   cohorts?: CohortWeek[];
   problems?: ProblemRow[];
   search?: SearchPart;
+  /** Only when a page was asked for. */
+  pageQueries?: PageQueriesPart;
 };
 
 /**
@@ -54,7 +59,7 @@ export type AdminStats = {
  */
 export async function buildAdminStats(
   db: AnyDb,
-  opts: { view: StatsView | "all"; range: DashRange; now?: Date; search?: () => Promise<SearchPart> },
+  opts: { view: StatsView | "all"; range: DashRange; now?: Date; search?: () => Promise<SearchPart>; pageQueries?: () => Promise<PageQueriesPart> },
 ): Promise<AdminStats> {
   const now = opts.now ?? new Date();
   const want = (v: StatsView) => opts.view === "all" || opts.view === v;
@@ -68,6 +73,7 @@ export async function buildAdminStats(
   if (want("cohorts")) jobs.push(getCohorts(db, now).then((d) => void (out.cohorts = d)));
   if (want("problems")) jobs.push(getProblems(db, problemDays, now).then((d) => void (out.problems = d)));
   if (want("search") && opts.search) jobs.push(opts.search().then((d) => void (out.search = d)));
+  if (opts.pageQueries) jobs.push(opts.pageQueries().then((d) => void (out.pageQueries = d)));
   await Promise.all(jobs);
   return out;
 }

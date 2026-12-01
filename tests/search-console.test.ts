@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createVerify, generateKeyPairSync } from "node:crypto";
-import { getSearchDaily, getSearchReport, searchLines, searchSection, signJwt } from "@/server/search-console";
+import { getPageQueries, getSearchDaily, getSearchReport, searchLines, searchSection, signJwt, validPagePath } from "@/server/search-console";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
@@ -58,6 +58,48 @@ describe("search console", () => {
       '• "marvel rivals proficiency tracker": 30 clicks of 90, position 4.2',
       "Pages (average position in brackets): / 40 of 250 (6.0), /ranks 2 of 60 (12.0)",
     ]);
+  });
+
+  it("reads one page's totals and top queries, matching the whole address only", async () => {
+    vi.stubEnv("GOOGLE_SERVICE_ACCOUNT_JSON", JSON.stringify(key));
+    const seen: { url: string; body: unknown }[] = [];
+    const r = await getPageQueries("/calculator", { now, fetchFn: fakeGoogle(seen) });
+    expect([r.path, r.from, r.to]).toEqual(["/calculator", "2026-09-29", "2026-10-05"]);
+    expect(r.totals).toEqual({ clicks: 42, impressions: 310, position: 7.14, ctr: 0.135 });
+    expect(r.queries).toEqual([{ query: "marvel rivals proficiency tracker", clicks: 30, impressions: 90, ctr: 0.333, position: 4.23 }]);
+
+    // Both questions to Google carry the page filter, and the filter is an anchored match on the path.
+    const asked = seen.filter((s) => (s.body as { dimensionFilterGroups?: unknown } | null)?.dimensionFilterGroups);
+    expect(asked).toHaveLength(2);
+    const filter = (asked[0].body as { dimensionFilterGroups: { filters: { dimension: string; operator: string; expression: string }[] }[] }).dimensionFilterGroups[0].filters[0];
+    expect([filter.dimension, filter.operator]).toEqual(["page", "includingRegex"]);
+    const re = new RegExp(filter.expression);
+    for (const yes of ["https://rivalsproficiency.com/calculator", "https://rivalsproficiency.com/calculator/", "http://www.rivalsproficiency.com/calculator"])
+      expect(re.test(yes)).toBe(true);
+    for (const no of ["https://rivalsproficiency.com/calculator-tips", "https://rivalsproficiency.com/calculator/more", "https://rivalsproficiency.com/ranks", "https://rivalsproficiency.com/"])
+      expect(re.test(no)).toBe(false);
+  });
+
+  it("matches only the home page for /, and goes back 28 days when asked", async () => {
+    vi.stubEnv("GOOGLE_SERVICE_ACCOUNT_JSON", JSON.stringify(key));
+    const seen: { url: string; body: unknown }[] = [];
+    const r = await getPageQueries("/", { now, days: 28, fetchFn: fakeGoogle(seen) });
+    expect(r.from).toBe("2026-09-08");
+    const body = seen.find((s) => (s.body as { dimensionFilterGroups?: unknown } | null)?.dimensionFilterGroups)?.body as {
+      dimensionFilterGroups: { filters: { expression: string }[] }[];
+    };
+    const re = new RegExp(body.dimensionFilterGroups[0].filters[0].expression);
+    expect(re.test("https://rivalsproficiency.com/")).toBe(true);
+    expect(re.test("https://rivalsproficiency.com")).toBe(true);
+    expect(re.test("https://rivalsproficiency.com/ranks")).toBe(false);
+  });
+
+  it("refuses anything that is not a plain site path", async () => {
+    for (const ok of ["/", "/calculator", "/ranks/", "/a-b_c/d"]) expect(validPagePath(ok)).toBe(true);
+    for (const no of ["", "calculator", "/calc?x=1", "/a b", "/../x", "/a.b", "//evil.example", "/" + "a".repeat(100), "/(x)|y", "/x$"])
+      expect(validPagePath(no)).toBe(false);
+    vi.stubEnv("GOOGLE_SERVICE_ACCOUNT_JSON", JSON.stringify(key));
+    await expect(getPageQueries("/x$", { now, fetchFn: fakeGoogle() })).rejects.toThrow("not a page path");
   });
 
   it("reads clicks per day, oldest first, and asks for the date dimension", async () => {

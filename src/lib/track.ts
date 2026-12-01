@@ -1,6 +1,7 @@
 "use client";
 
 import { trackAction } from "@/app/actions";
+import { clarityEvent } from "@/lib/clarity";
 
 const KEY = "pb-visitor";
 let memoryId: string | null = null;
@@ -48,6 +49,7 @@ export function referrerSite(): string {
 
 /** Fire and forget; tracking must never break the page. */
 export function track(name: string, props?: Record<string, string | number | boolean | null>): void {
+  clarityEvent(name, props);
   try {
     void trackAction(name, visitorId(), { ...props, device: deviceKind() }).catch(() => {});
   } catch {}

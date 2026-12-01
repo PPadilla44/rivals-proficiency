@@ -99,6 +99,7 @@ export default function FeedbackSheet({ onClose, initialKind, from }: { onClose:
             <label className="fb-field">
               <span>Your message</span>
               <textarea
+                data-clarity-mask="True"
                 data-autofocus
                 value={message}
                 onChange={(e) => { setMessage(e.target.value); if (error) setError(null); }}

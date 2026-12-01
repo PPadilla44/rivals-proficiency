@@ -3,12 +3,13 @@ import type { AnyDb } from "./board";
 import { getCohorts, getDashboard, getSources, type CohortWeek, type DashRange, type Dashboard, type Device, type Sources } from "./dashboard";
 import { getFeatures, type Features } from "./features";
 import { getProblems, type ProblemRow } from "./alerts";
+import { getSignInAttempts, type SignInAttempts } from "./signin-attempts";
 import type { PageQueries, QueryTrend, SearchReport } from "./search-console";
 
 /** A token shorter than this is treated as not set, so the route cannot be left guarded by a weak one. */
 export const MIN_TOKEN_LENGTH = 24;
 
-export const STATS_VIEWS = ["overview", "features", "sources", "cohorts", "problems", "search"] as const;
+export const STATS_VIEWS = ["overview", "features", "sources", "cohorts", "problems", "search", "signin"] as const;
 export type StatsView = (typeof STATS_VIEWS)[number];
 
 /** `?view=` is one of the views, or anything else (or nothing) for all of them. */
@@ -54,6 +55,8 @@ export type AdminStats = {
   sources?: Sources;
   cohorts?: CohortWeek[];
   problems?: ProblemRow[];
+  /** Sign-in buttons pressed, sign-ins finished and failures, with how many started in an app's embedded browser. */
+  signin?: SignInAttempts;
   search?: SearchPart;
   /** Only when a page was asked for. */
   pageQueries?: PageQueriesPart;
@@ -91,6 +94,7 @@ export async function buildAdminStats(
   if (want("sources")) jobs.push(getSources(db, opts.range, now, opts.device).then((d) => void (out.sources = d)));
   if (want("cohorts")) jobs.push(getCohorts(db, now, 8, opts.device).then((d) => void (out.cohorts = d)));
   if (want("problems")) jobs.push(getProblems(db, problemDays, now).then((d) => void (out.problems = d)));
+  if (want("signin")) jobs.push(getSignInAttempts(db, opts.range, now).then((d) => void (out.signin = d)));
   if (want("search") && opts.search) jobs.push(opts.search().then((d) => void (out.search = d)));
   if (opts.pageQueries) jobs.push(opts.pageQueries().then((d) => void (out.pageQueries = d)));
   if (opts.queryTrend) jobs.push(opts.queryTrend().then((d) => void (out.queryTrend = d)));

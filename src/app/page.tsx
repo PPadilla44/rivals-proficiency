@@ -2,6 +2,7 @@ import { auth, authConfigured, providerList, signIn } from "@/auth";
 import { getDb } from "@/db";
 import { getBoard } from "@/server/board";
 import { PREVIEW_PROVIDER, previewLoginEnabled, previewSignIn } from "@/server/preview-login";
+import { recordSignInStart } from "@/server/signin-attempts";
 import { Board } from "@/components/Board";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import { PreviewTools } from "@/components/PreviewTools";
@@ -14,6 +15,7 @@ import { DATA_CHECKED, DATA_CHECKED_TEXT, DATA_SEASON } from "@/lib/site";
 import { HEROES } from "@/lib/heroes";
 import { CHAMPION, DEFAULT_POINTS_PER_HOUR, LORD, MAX_LEVEL, pointsBetween } from "@/lib/proficiency";
 import Link from "next/link";
+import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
 
@@ -113,6 +115,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       await previewSignIn(getDb());
       redirect("/");
     }
+    // Count the attempt (provider and a coarse app label only) so failures can be compared with how many tried.
+    await recordSignInStart(getDb(), provider, (await headers()).get("user-agent"));
     await signIn(provider, { redirectTo: "/" });
   }
   const signInButtons = authConfigured ? (

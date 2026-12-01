@@ -10,7 +10,7 @@ const bad = (error: string) => Response.json({ error }, { status: 400, headers: 
 /**
  * The /stats numbers as JSON, for reading them away from the site (for example from a phone, through Claude).
  *
- *   GET /api/stats?view=overview|features|sources|cohorts|problems|search  (default: all)&range=7|30|all  (default 7)
+ *   GET /api/stats?view=overview|features|sources|cohorts|problems|signin|search  (default: all)&range=7|30|all  (default 7)
  *   Authorization: Bearer <STATS_TOKEN>
  *
  * Add &device=phone|computer to limit overview, features, sources and cohorts to that device's visitors (a visitor

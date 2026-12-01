@@ -3,7 +3,7 @@ import type { AnyDb } from "./board";
 import { getCohorts, getDashboard, getSources, type CohortWeek, type DashRange, type Dashboard, type Device, type Sources } from "./dashboard";
 import { getFeatures, type Features } from "./features";
 import { getProblems, type ProblemRow } from "./alerts";
-import type { PageQueries, SearchReport } from "./search-console";
+import type { PageQueries, QueryTrend, SearchReport } from "./search-console";
 
 /** A token shorter than this is treated as not set, so the route cannot be left guarded by a weak one. */
 export const MIN_TOKEN_LENGTH = 24;
@@ -33,10 +33,15 @@ export function tokenMatches(header: string | null, token: string): boolean {
 
 export type SearchPart =
   | { state: "ok"; report: SearchReport; daily: { day: string; clicks: number; impressions: number }[] }
+  /** With a device filter only the 7-day report is read (live, not cached), so there is no daily series. */
+  | { state: "ok"; report: SearchReport; daily?: undefined }
   | { state: "off" | "failed" };
 
 /** One page's own search totals and top queries, for `?view=search&page=/calculator`. */
 export type PageQueriesPart = ({ state: "ok" } & PageQueries) | { state: "off" | "failed" };
+
+/** One exact search phrase over time, for `?view=search&query=marvel rivals proficiency tracker`. */
+export type QueryTrendPart = ({ state: "ok" } & QueryTrend) | { state: "off" | "failed" };
 
 export type AdminStats = {
   generatedAt: string;
@@ -52,6 +57,8 @@ export type AdminStats = {
   search?: SearchPart;
   /** Only when a page was asked for. */
   pageQueries?: PageQueriesPart;
+  /** Only when a search phrase was asked for. */
+  queryTrend?: QueryTrendPart;
 };
 
 /**
@@ -65,10 +72,11 @@ export async function buildAdminStats(
     view: StatsView | "all";
     range: DashRange;
     now?: Date;
-    /** Limits overview, features, sources and cohorts to one device's visitors. Problems and search are not split. */
+    /** Limits overview, features, sources and cohorts to one device's visitors. Problems are not split; for search the device applies to the page and phrase lookups and the 7-day report. */
     device?: Device;
     search?: () => Promise<SearchPart>;
     pageQueries?: () => Promise<PageQueriesPart>;
+    queryTrend?: () => Promise<QueryTrendPart>;
   },
 ): Promise<AdminStats> {
   const now = opts.now ?? new Date();
@@ -85,6 +93,7 @@ export async function buildAdminStats(
   if (want("problems")) jobs.push(getProblems(db, problemDays, now).then((d) => void (out.problems = d)));
   if (want("search") && opts.search) jobs.push(opts.search().then((d) => void (out.search = d)));
   if (opts.pageQueries) jobs.push(opts.pageQueries().then((d) => void (out.pageQueries = d)));
+  if (opts.queryTrend) jobs.push(opts.queryTrend().then((d) => void (out.queryTrend = d)));
   await Promise.all(jobs);
   return out;
 }

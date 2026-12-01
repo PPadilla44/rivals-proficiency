@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createVerify, generateKeyPairSync } from "node:crypto";
-import { getPageQueries, getSearchDaily, getSearchReport, searchLines, searchSection, signJwt, validPagePath } from "@/server/search-console";
+import { getPageQueries, getQueryTrend, getSearchDaily, getSearchReport, searchLines, searchSection, signJwt, validPagePath, validQueryText } from "@/server/search-console";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
@@ -92,6 +92,59 @@ describe("search console", () => {
     expect(re.test("https://rivalsproficiency.com/")).toBe(true);
     expect(re.test("https://rivalsproficiency.com")).toBe(true);
     expect(re.test("https://rivalsproficiency.com/ranks")).toBe(false);
+  });
+
+  it("returns a page's 25 most-shown queries, and filters by device when asked", async () => {
+    vi.stubEnv("GOOGLE_SERVICE_ACCOUNT_JSON", JSON.stringify(key));
+    const seen: { url: string; body: unknown }[] = [];
+    const base = fakeGoogle(seen);
+    // Google hands back 40 queries ordered by clicks; the busiest by impressions is not first.
+    const rows = Array.from({ length: 40 }, (_, i) => ({ keys: [`q${i}`], clicks: i === 0 ? 5 : 0, impressions: i + 1, position: 8 }));
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+      if (body?.dimensions?.[0] === "query") {
+        seen.push({ url: String(input), body });
+        return new Response(JSON.stringify({ rows }), { status: 200 });
+      }
+      return base(input, init);
+    }) as typeof fetch;
+    const r = await getPageQueries("/calculator", { now, fetchFn, device: "mobile" });
+    expect(r.queries).toHaveLength(25);
+    expect(r.queries[0].query).toBe("q39");
+    expect(r.queries[24].query).toBe("q15");
+    const asked = seen.filter((s) => (s.body as { dimensionFilterGroups?: unknown } | null)?.dimensionFilterGroups);
+    const filters = (asked[0].body as { dimensionFilterGroups: { filters: { dimension: string; expression: string }[] }[] }).dimensionFilterGroups[0].filters;
+    expect(filters.map((f) => f.dimension)).toEqual(["page", "device"]);
+    expect(filters[1].expression).toBe("MOBILE");
+    expect((seen.find((s) => (s.body as { dimensions?: string[] } | null)?.dimensions?.[0] === "query")!.body as { rowLimit: number }).rowLimit).toBe(250);
+  });
+
+  it("reads one search phrase day by day, and accepts only plain phrases", async () => {
+    vi.stubEnv("GOOGLE_SERVICE_ACCOUNT_JSON", JSON.stringify(key));
+    const seen: { url: string; body: unknown }[] = [];
+    const base = fakeGoogle(seen);
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+      if (body?.dimensions?.[0] === "date")
+        return new Response(
+          JSON.stringify({ rows: [{ keys: ["2026-10-04"], clicks: 2, impressions: 20, position: 5 }, { keys: ["2026-10-03"], clicks: 1, impressions: 30, position: 6 }] }),
+          { status: 200 },
+        );
+      return base(input, init);
+    }) as typeof fetch;
+    const t = await getQueryTrend("  Marvel Rivals Proficiency Tracker ", { now, fetchFn, device: "desktop" });
+    expect(t.query).toBe("marvel rivals proficiency tracker");
+    expect([t.from, t.to]).toEqual(["2026-09-08", "2026-10-05"]);
+    expect(t.days.map((d) => d.day)).toEqual(["2026-10-03", "2026-10-04"]);
+    const asked = seen.filter((s) => (s.body as { dimensionFilterGroups?: unknown } | null)?.dimensionFilterGroups);
+    const filters = (asked[0].body as { dimensionFilterGroups: { filters: { dimension: string; operator: string; expression: string }[] }[] }).dimensionFilterGroups[0].filters;
+    expect(filters).toEqual([
+      { dimension: "device", operator: "equals", expression: "DESKTOP" },
+      { dimension: "query", operator: "equals", expression: "marvel rivals proficiency tracker" },
+    ]);
+    for (const ok of ["marvel rivals", "dr. strange build", "c&d: 1/2", "naïve ranks"]) expect(validQueryText(ok)).toBe(true);
+    for (const no of ["", "   ", "a".repeat(101), "x\ny", "<script>", "a;b", "x|y"]) expect(validQueryText(no)).toBe(false);
+    await expect(getQueryTrend("<b>", { now, fetchFn })).rejects.toThrow("not a search phrase");
   });
 
   it("refuses anything that is not a plain site path", async () => {

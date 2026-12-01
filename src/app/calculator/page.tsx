@@ -76,8 +76,8 @@ export default async function CalculatorPage() {
         <div>
           <h1 className="page-title">Marvel Rivals proficiency calculator</h1>
           <p className="sub">
-            How long until Lord on your hero? Set the level you are at and how much you play, and see the hours, the date and
-            the rewards on the way. Point costs per level are on the <Link href="/ranks">ranks guide</Link>. Checked against the
+            About {hours(TO_LORD)} hours to Lord and {hours(TO_CHAMPION)} hours to Champion from level 1, at the default pace. Set the level you are at and how
+            much you play, and see the hours, the date and the rewards on the way. Point costs per level are on the <Link href="/ranks">ranks guide</Link>. Checked against the
             game on {DATA_CHECKED_TEXT} ({DATA_SEASON}).
           </p>
         </div>

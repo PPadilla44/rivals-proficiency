@@ -5,7 +5,7 @@ import { DASH_TZ, type DashRange } from "./dashboard";
 import { SERVER_VISITOR, recordEvent } from "./events";
 
 /** Where a sign-in was started from. Only this label is stored, never the browser's user-agent string. */
-export type SignInApp = "instagram" | "facebook" | "tiktok" | "other_app" | "browser";
+export type SignInApp = "instagram" | "facebook" | "tiktok" | "discord" | "other_app" | "browser";
 
 /**
  * Sorts a user-agent string into one of a few labels. Social apps open links in their own embedded browser,
@@ -17,6 +17,8 @@ export function signInApp(userAgent: string | null | undefined): SignInApp {
   if (/Instagram/i.test(ua)) return "instagram";
   if (/FBAN|FBAV|FB_IAB|FBIOS|Messenger/i.test(ua)) return "facebook";
   if (/musical_ly|BytedanceWebview|TikTok|Bytedance/i.test(ua)) return "tiktok";
+  // Discord's own in-app browser. Most sign-ins come through Discord links, so this one matters most.
+  if (/Discord/i.test(ua)) return "discord";
   // Other embedded browsers: an Android WebView ("; wv)") or an iPhone page with no "Safari" token.
   if (/; wv\)/i.test(ua) || (/iPhone|iPad/i.test(ua) && /AppleWebKit/i.test(ua) && !/Safari/i.test(ua))) return "other_app";
   return "browser";
@@ -104,7 +106,7 @@ export async function getSignInAttempts(db: AnyDb, range: DashRange, now = new D
     }
   }
   out.days = [...perDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, v]) => ({ day, ...v }));
-  const inApp = (out.attempts.byApp.instagram ?? 0) + (out.attempts.byApp.facebook ?? 0) + (out.attempts.byApp.tiktok ?? 0) + (out.attempts.byApp.other_app ?? 0);
+  const inApp = (out.attempts.byApp.instagram ?? 0) + (out.attempts.byApp.facebook ?? 0) + (out.attempts.byApp.tiktok ?? 0) + (out.attempts.byApp.discord ?? 0) + (out.attempts.byApp.other_app ?? 0);
   out.inAppShare = share(inApp, out.attempts.total);
   out.notCompletedShare = out.attempts.total > 0 ? Math.max(0, share(out.attempts.total - out.completed.total, out.attempts.total) ?? 0) : null;
   return out;

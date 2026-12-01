@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { generateKeyPairSync } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
@@ -29,6 +30,7 @@ beforeEach(async () => {
   db = pg as unknown as AnyDb;
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   const restore = (k: string, v: string | undefined) => (v === undefined ? delete process.env[k] : (process.env[k] = v));
   restore("ADMIN_EMAILS", old.admins);
   restore("STATS_TOKEN", old.token);
@@ -141,6 +143,57 @@ describe("GET /api/stats", () => {
   it("says when Search Console is not set up instead of failing", async () => {
     const res = await call({ authorization: `Bearer ${TOKEN}` }, "?view=search");
     expect((await res.json()).search).toEqual({ state: "off" });
+  });
+
+  it("only takes a page with view=search, and only a plain site path", async () => {
+    const auth = { authorization: `Bearer ${TOKEN}` };
+    expect((await call(auth, "?view=overview&page=/calculator")).status).toBe(400);
+    expect((await call(auth, "?page=/calculator")).status).toBe(400);
+    for (const page of ["calculator", "/calc?x=1", "/a b", "/x$", "//evil.example"]) {
+      const res = await call(auth, `?view=search&page=${encodeURIComponent(page)}`);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toHaveProperty("error");
+    }
+  });
+
+  it("answers a page lookup with off when Search Console is not set up", async () => {
+    const res = await call({ authorization: `Bearer ${TOKEN}` }, "?view=search&page=/calculator");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.pageQueries).toEqual({ state: "off" });
+    expect(body.search).toEqual({ state: "off" });
+  });
+
+  it("returns a page's totals and queries from Search Console, and nothing without a page", async () => {
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    process.env.GOOGLE_SERVICE_ACCOUNT_JSON = JSON.stringify({
+      client_email: "x@example.iam.gserviceaccount.com",
+      private_key: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    });
+    const bodies: { dimensions?: string[]; dimensionFilterGroups?: unknown }[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const ok = (d: unknown) => new Response(JSON.stringify(d), { status: 200 });
+      if (url.includes("oauth2.googleapis.com")) return ok({ access_token: "tok" });
+      if (url.endsWith("/sites")) return ok({ siteEntry: [{ siteUrl: "sc-domain:rivalsproficiency.com" }] });
+      const body = JSON.parse(String(init?.body));
+      bodies.push(body);
+      return ok(body.dimensions?.[0] === "query" ? { rows: [{ keys: ["rivals calculator"], clicks: 3, impressions: 60, position: 5.2 }] } : { rows: [{ clicks: 3, impressions: 60, position: 5.2 }] });
+    });
+
+    const res = await call({ authorization: `Bearer ${TOKEN}` }, "?view=search&page=/calculator&days=28");
+    const body = await res.json();
+    expect(body.pageQueries).toMatchObject({
+      state: "ok",
+      path: "/calculator",
+      totals: { clicks: 3, impressions: 60, ctr: 0.05 },
+      queries: [{ query: "rivals calculator", clicks: 3, impressions: 60, ctr: 0.05 }],
+    });
+    // The page lookup asked Google with a page filter; the main report did not.
+    expect(bodies.some((b) => b.dimensionFilterGroups)).toBe(true);
+
+    const plain = await (await call({ authorization: `Bearer ${TOKEN}` }, "?view=search")).json();
+    expect(plain.pageQueries).toBeUndefined();
   });
 
   it("serves GET only", async () => {

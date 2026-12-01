@@ -196,6 +196,18 @@ describe("GET /api/stats", () => {
     expect(plain.pageQueries).toBeUndefined();
   });
 
+  it("limits the dashboard views to one device, and refuses an unknown one", async () => {
+    await seed();
+    const auth = { authorization: `Bearer ${TOKEN}` };
+    // The seed is from Nov 19 and the route uses today's date, so ask for the whole history.
+    const phone = await (await call(auth, "?view=overview&range=all&device=phone")).json();
+    const computer = await (await call(auth, "?view=overview&range=all&device=computer")).json();
+    const everyone = await (await call(auth, "?view=overview&range=all")).json();
+    expect([phone.device, computer.device, everyone.device]).toEqual(["phone", "computer", undefined]);
+    expect([everyone.overview.now.visitors, phone.overview.now.visitors, computer.overview.now.visitors]).toEqual([2, 1, 1]);
+    expect((await call(auth, "?view=overview&device=tablet")).status).toBe(400);
+  });
+
   it("serves GET only", async () => {
     const route = await import("@/app/api/stats/route");
     expect(Object.keys(route).filter((k) => /^[A-Z]+$/.test(k))).toEqual(["GET"]);

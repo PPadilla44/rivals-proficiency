@@ -10,6 +10,7 @@ import BoardLinkHost from "@/components/BoardLinkHost";
 import { SITE_URL } from "@/lib/site-url";
 import { SiteNav } from "@/components/SiteNav";
 import { EngagementTracker } from "@/components/EngagementTracker";
+import { ClarityLoader } from "@/components/ClarityLoader";
 import { HEROES } from "@/lib/heroes";
 import { DOM_GUARD_SCRIPT } from "@/lib/dom-guard";
 import { SAVED_BOARD_SCRIPT } from "@/lib/saved-board-flag";
@@ -112,6 +113,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <FeedbackHost />
         <BoardLinkHost />
         <EngagementTracker />
+        <ClarityLoader />
         <Analytics />
         <SpeedInsights />
       </body>

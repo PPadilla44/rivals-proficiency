@@ -113,6 +113,19 @@ export default async function PrivacyPage() {
           is not tied to you or your account. I use it to tell whether sign-in
           problems come from my code or from apps that block sign-in.
         </p>
+        <p>
+          For a short period I am also using Microsoft Clarity to record how
+          visitors move around the site (taps, scrolling, which buttons are
+          pressed), so I can see where people get stuck. All text on the page,
+          including anything you type and your uploaded screenshots, is masked
+          and is not sent. Clarity sets two cookies of its own and sends the
+          recordings to Microsoft, which handles them under its{" "}
+          <a href="https://www.microsoft.com/privacy/privacystatement" rel="noopener noreferrer">privacy statement</a>.
+          It is not loaded for visitors in the European Economic Area, the
+          United Kingdom or Switzerland. I will remove it when I have what I
+          need, and you can stop it any time by blocking clarity.ms in your
+          browser.
+        </p>
 
         <h2>Feedback</h2>
         <p>

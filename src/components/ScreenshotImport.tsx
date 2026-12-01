@@ -381,7 +381,7 @@ export function ScreenshotImport({ current, empty, quiet, onSave }: Props) {
                 <span style={{ width: `${Math.max(6, (phase.done / phase.total) * 100)}%` }} />
               </div>
               <p className="muted">Usually about 10 seconds, even with several pictures.</p>
-              <ul className="shot-thumbs" aria-label="Pictures being read">
+              <ul className="shot-thumbs" aria-label="Pictures being read" data-clarity-mask="True">
                 {phase.thumbs.map((u, i) => (
                   <li key={u} className={phase.finished[i] ? "done" : ""}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}

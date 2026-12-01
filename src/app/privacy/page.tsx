@@ -105,6 +105,14 @@ export default async function PrivacyPage() {
           stored in your browser, not a cookie, plus your account if you are
           signed in. Deleting your account deletes these too.
         </p>
+        <p>
+          When you press a sign-in button, the server also counts that press
+          with the provider you chose and a rough label for the kind of browser
+          (for example an app&apos;s built-in browser such as Instagram&apos;s).
+          It does not keep your browser&apos;s full identifier, and the count
+          is not tied to you or your account. I use it to tell whether sign-in
+          problems come from my code or from apps that block sign-in.
+        </p>
 
         <h2>Feedback</h2>
         <p>

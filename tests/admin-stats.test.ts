@@ -83,7 +83,7 @@ describe("buildAdminStats", () => {
     const one = await buildAdminStats(db, { view: "features", range: "7", now });
     expect(Object.keys(one).sort()).toEqual(["features", "generatedAt", "range"]);
     const all = await buildAdminStats(db, { view: "all", range: "7", now, search: async () => ({ state: "off" }) });
-    expect(Object.keys(all).sort()).toEqual(["cohorts", "features", "generatedAt", "overview", "problems", "range", "search", "sources"]);
+    expect(Object.keys(all).sort()).toEqual(["cohorts", "features", "generatedAt", "overview", "problems", "range", "search", "signin", "sources"]);
   });
 
   it("matches the dashboard and leaves the owner out", async () => {
@@ -194,6 +194,12 @@ describe("GET /api/stats", () => {
 
     const plain = await (await call({ authorization: `Bearer ${TOKEN}` }, "?view=search")).json();
     expect(plain.pageQueries).toBeUndefined();
+  });
+
+  it("serves the sign-in view on its own", async () => {
+    const body = await (await call({ authorization: `Bearer ${TOKEN}` }, "?view=signin&range=30")).json();
+    expect(Object.keys(body).sort()).toEqual(["generatedAt", "range", "signin"]);
+    expect(body.signin.attempts.total).toBe(0);
   });
 
   it("takes a search phrase only with view=search, and only a plain one", async () => {

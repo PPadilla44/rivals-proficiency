@@ -26,12 +26,13 @@ describe("sign-in app label", () => {
     const ig = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/21A329 Instagram 300.0.0.0";
     const fb = "Mozilla/5.0 (Linux; Android 13; Pixel 7 Build/TQ3A; wv) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36 [FB_IAB/FB4A;FBAV/450.0]";
     const tt = "Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36 musical_ly_2023 BytedanceWebview/d8a21c6";
+    const dc = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Discord/230.0";
     const otherWebView = "Mozilla/5.0 (Linux; Android 13; Pixel 7; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120 Mobile Safari/537.36";
     const safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
     const chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36";
     const iosWebView = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
-    expect([ig, fb, tt, otherWebView, iosWebView, safari, chrome].map(signInApp)).toEqual([
-      "instagram", "facebook", "tiktok", "other_app", "other_app", "browser", "browser",
+    expect([ig, fb, tt, dc, otherWebView, iosWebView, safari, chrome].map(signInApp)).toEqual([
+      "instagram", "facebook", "tiktok", "discord", "other_app", "other_app", "browser", "browser",
     ]);
     expect([signInApp(null), signInApp(undefined), signInApp("")]).toEqual(["browser", "browser", "browser"]);
   });

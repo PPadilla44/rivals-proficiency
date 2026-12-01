@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { AnyDb } from "./board";
-import { getCohorts, getDashboard, getSources, type CohortWeek, type DashRange, type Dashboard, type Sources } from "./dashboard";
+import { getCohorts, getDashboard, getSources, type CohortWeek, type DashRange, type Dashboard, type Device, type Sources } from "./dashboard";
 import { getFeatures, type Features } from "./features";
 import { getProblems, type ProblemRow } from "./alerts";
 import type { PageQueries, SearchReport } from "./search-console";
@@ -41,6 +41,8 @@ export type PageQueriesPart = ({ state: "ok" } & PageQueries) | { state: "off" |
 export type AdminStats = {
   generatedAt: string;
   range: DashRange;
+  /** Set when the overview, features, sources and cohorts views were limited to one device; absent means everyone. */
+  device?: "phone" | "computer";
   /** Same rules as /stats: Pacific days, admin accounts and browsers and the server left out. */
   overview?: Dashboard;
   features?: Features;
@@ -59,18 +61,27 @@ export type AdminStats = {
  */
 export async function buildAdminStats(
   db: AnyDb,
-  opts: { view: StatsView | "all"; range: DashRange; now?: Date; search?: () => Promise<SearchPart>; pageQueries?: () => Promise<PageQueriesPart> },
+  opts: {
+    view: StatsView | "all";
+    range: DashRange;
+    now?: Date;
+    /** Limits overview, features, sources and cohorts to one device's visitors. Problems and search are not split. */
+    device?: Device;
+    search?: () => Promise<SearchPart>;
+    pageQueries?: () => Promise<PageQueriesPart>;
+  },
 ): Promise<AdminStats> {
   const now = opts.now ?? new Date();
   const want = (v: StatsView) => opts.view === "all" || opts.view === v;
   const out: AdminStats = { generatedAt: now.toISOString(), range: opts.range };
+  if (opts.device) out.device = opts.device === "mobile" ? "phone" : "computer";
   const problemDays = opts.range === "all" ? 60 : Number(opts.range);
 
   const jobs: Promise<void>[] = [];
-  if (want("overview")) jobs.push(getDashboard(db, opts.range, now).then((d) => void (out.overview = d)));
-  if (want("features")) jobs.push(getFeatures(db, opts.range, now).then((d) => void (out.features = d)));
-  if (want("sources")) jobs.push(getSources(db, opts.range, now).then((d) => void (out.sources = d)));
-  if (want("cohorts")) jobs.push(getCohorts(db, now).then((d) => void (out.cohorts = d)));
+  if (want("overview")) jobs.push(getDashboard(db, opts.range, now, opts.device).then((d) => void (out.overview = d)));
+  if (want("features")) jobs.push(getFeatures(db, opts.range, now, 8, opts.device).then((d) => void (out.features = d)));
+  if (want("sources")) jobs.push(getSources(db, opts.range, now, opts.device).then((d) => void (out.sources = d)));
+  if (want("cohorts")) jobs.push(getCohorts(db, now, 8, opts.device).then((d) => void (out.cohorts = d)));
   if (want("problems")) jobs.push(getProblems(db, problemDays, now).then((d) => void (out.problems = d)));
   if (want("search") && opts.search) jobs.push(opts.search().then((d) => void (out.search = d)));
   if (opts.pageQueries) jobs.push(opts.pageQueries().then((d) => void (out.pageQueries = d)));

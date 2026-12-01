@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { publicBoards, users } from "@/db/schema";
 import type { AnyDb } from "./board";
-import { addDays, dashBase, DASH_TZ, ALL_SINCE, pacificDay, weekStart, type DashRange } from "./dashboard";
+import { addDays, dashBase, DASH_TZ, ALL_SINCE, pacificDay, weekStart, type DashRange, type Device } from "./dashboard";
 
 type Row = Record<string, unknown>;
 const rowsOf = (r: unknown): Row[] => (r as { rows?: Row[] }).rows ?? (r as Row[]);
@@ -18,6 +18,7 @@ export type Features = {
   share: { steps: FeatureStep[]; ways: { share: number; save: number; copy: number }; withLink: number };
   /** heroPicked: visitors who chose a hero in the dropdown (not the one filled in from their board). */
   calc: { steps: FeatureStep[]; heroPicked: number };
+  /** linksOn and accounts are site-wide totals; a device filter does not change them. */
   link: { steps: FeatureStep[]; views: number; linksOn: number; accounts: number };
   /** The last 8 Pacific weeks, oldest first. Each is visitors who reached the last step (link: views by friends). */
   weeks: FeatureWeek[];
@@ -29,7 +30,7 @@ export type Features = {
  * the server left out. Steps are distinct visitors; the "ways" and failed reads
  * count pictures or reads, as labelled.
  */
-export async function getFeatures(db: AnyDb, range: DashRange, now = new Date(), weeks = 8): Promise<Features> {
+export async function getFeatures(db: AnyDb, range: DashRange, now = new Date(), weeks = 8, device?: Device): Promise<Features> {
   const to = pacificDay(now);
   const span = range === "all" ? Math.max(1, Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${ALL_SINCE}T12:00:00Z`)) / 86_400_000) + 1) : Number(range);
   const from = addDays(to, -(span - 1));
@@ -37,7 +38,7 @@ export async function getFeatures(db: AnyDb, range: DashRange, now = new Date(),
 
   const [r] = rowsOf(
     await db.execute(sql`
-      with ${dashBase(from, now)},
+      with ${dashBase(from, now, device)},
       win as (select * from real where pday >= ${from}::date and pday <= ${to}::date),
       friend_views as (select * from win where name = 'board_view' and coalesce(props->>'own', 'false') <> 'true'),
       viewers as (select visitor_id, min(created_at) as first_view from friend_views group by visitor_id)
@@ -85,7 +86,7 @@ export async function getFeatures(db: AnyDb, range: DashRange, now = new Date(),
 
   const weekRows = rowsOf(
     await db.execute(sql`
-      with ${dashBase(firstWeek, now)}
+      with ${dashBase(firstWeek, now, device)}
       select date_trunc('week', created_at at time zone ${DASH_TZ})::date::text as week,
         count(distinct visitor_id) filter (where name = 'import_save') as imp,
         count(distinct visitor_id) filter (where name = 'share' and props->>'action' = 'done') as shr,

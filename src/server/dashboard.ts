@@ -65,14 +65,40 @@ const adminEmails = () =>
 /** Pacific midnight of a YYYY-MM-DD day, as an instant. */
 export const pacificStart = (d: string) => sql`((${d}::date)::timestamp at time zone ${DASH_TZ})`;
 
+/** A visitor's device, as the browser reported it on the events it sent. */
+export type Device = "mobile" | "desktop";
+
+/** `?device=` as the API takes it: phone or computer (mobile and desktop also work). Anything else is no filter. */
+export function parseDevice(v: unknown): Device | undefined {
+  return v === "phone" || v === "mobile" ? "mobile" : v === "computer" || v === "desktop" ? "desktop" : undefined;
+}
+
+/** For the CTEs that read the events table directly (first-seen cohorts): keep only the chosen device's visitors. */
+export const onlyDevice = (device?: Device) => (device ? sql`and visitor_id in (select visitor_id from dev_ok)` : sql``);
+
+/** For counting accounts: keep only users who signed in from a browser of the chosen device. */
+export const onlyDeviceUsers = (device?: Device) =>
+  device ? sql`and user_id in (select user_id from ev where name = 'identify' and visitor_id in (select visitor_id from dev_ok))` : sql``;
+
 /**
  * The shared CTEs: admin accounts, the browsers they signed in on, `ev` (all
  * events from Pacific midnight of `lowest` to `now`, minus the admin account's
  * own) and `real` (ev minus the server and admin browsers). Used as `with ${dashBase(...)}`.
+ *
+ * With a `device`, `dev_ok` is the visitors on that device and `real` keeps only them. A visitor's device is the
+ * one on their events inside the window, with phone winning if they sent both (the same rule the daily digest uses).
  */
-export function dashBase(lowest: string, now: Date) {
+export function dashBase(lowest: string, now: Date, device?: Device) {
   const admins = adminEmails();
   const adminList = admins.length ? sql.join(admins.map((e) => sql`${e}`), sql`, `) : sql`null`;
+  const devCte = device
+    ? sql`,
+    dev_ok as (
+      select visitor_id from ev
+      where props->>'device' in ('mobile', 'desktop')
+      group by visitor_id having max(props->>'device') = ${device}
+    )`
+    : sql``;
   return sql`
     admin_users as (select id from ${users} where lower(email) in (${adminList})),
     admin_visitors as (
@@ -85,10 +111,11 @@ export function dashBase(lowest: string, now: Date) {
       from ${events}
       where created_at >= ${pacificStart(lowest)} and created_at <= ${now.toISOString()}::timestamptz
         and (user_id is null or user_id not in (select id from admin_users))
-    ),
+    )${devCte},
     real as (
       select * from ev
       where visitor_id <> ${SERVER_VISITOR} and visitor_id not in (select visitor_id from admin_visitors)
+        ${onlyDevice(device)}
     )
   `;
 }
@@ -105,14 +132,14 @@ export function dashBase(lowest: string, now: Date) {
  * another Pacific day or signed in. Today is left out of that cohort, because
  * someone who arrived this morning has not had a chance to come back yet.
  */
-export async function getDashboard(db: AnyDb, range: DashRange, now = new Date()): Promise<Dashboard> {
+export async function getDashboard(db: AnyDb, range: DashRange, now = new Date(), device?: Device): Promise<Dashboard> {
   const to = pacificDay(now);
   const span = range === "all" ? Math.max(1, daysBetween(ALL_SINCE, to) + 1) : Number(range);
   const from = addDays(to, -(span - 1));
   const prevFrom = addDays(from, -span);
 
   const lowest = range === "all" ? from : prevFrom;
-  const base = dashBase(lowest, now);
+  const base = dashBase(lowest, now, device);
   const end = sql`${now.toISOString()}::timestamptz`;
   const start = pacificStart;
 
@@ -143,7 +170,7 @@ export async function getDashboard(db: AnyDb, range: DashRange, now = new Date()
         firsts as (
           select visitor_id, min(created_at) as first_seen from ${events}
           where visitor_id <> ${SERVER_VISITOR} and visitor_id not in (select visitor_id from admin_visitors)
-            and created_at <= ${end}
+            and created_at <= ${end} ${onlyDevice(device)}
           group by visitor_id
         ),
         cohort as (
@@ -163,7 +190,7 @@ export async function getDashboard(db: AnyDb, range: DashRange, now = new Date()
           (select count(distinct visitor_id) from win where user_id is not null) as signed_in,
           (select count(*) from (select visitor_id from win group by visitor_id having count(distinct pday) > 1) r) as returning,
           (select count(*) from ev where name = 'sign_in' and props->>'new_user' = 'true'
-             and pday >= ${a}::date and pday <= ${b}::date) as new_accounts,
+             and pday >= ${a}::date and pday <= ${b}::date ${onlyDeviceUsers(device)}) as new_accounts,
           (select count(*) from per) as kept_base,
           (select count(*) from per where signed or days > 1) as kept
       `),
@@ -246,7 +273,7 @@ export type Sources = {
  * referrer on their earliest visit or calculator event; none recorded means they
  * arrived before the site recorded sources or landed on a page that does not.
  */
-export async function getSources(db: AnyDb, range: DashRange, now = new Date()): Promise<Sources> {
+export async function getSources(db: AnyDb, range: DashRange, now = new Date(), device?: Device): Promise<Sources> {
   const today = pacificDay(now);
   const span = range === "all" ? Math.max(1, daysBetween(ALL_SINCE, today) + 1) : Number(range);
   const from = addDays(today, -(span - 1));
@@ -255,11 +282,11 @@ export async function getSources(db: AnyDb, range: DashRange, now = new Date()):
   const end = sql`${now.toISOString()}::timestamptz`;
   const rows = rowsOf(
     await db.execute(sql`
-      with ${dashBase(from, now)},
+      with ${dashBase(from, now, device)},
       firsts as (
         select visitor_id, min(created_at) as first_seen from ${events}
         where visitor_id <> ${SERVER_VISITOR} and visitor_id not in (select visitor_id from admin_visitors)
-          and created_at <= ${end}
+          and created_at <= ${end} ${onlyDevice(device)}
         group by visitor_id
       ),
       cohort as (
@@ -306,18 +333,18 @@ export function weekStart(day: string): string {
  * to now. The current week is marked open and leaves today out. Weeks before the
  * first recorded visitor are dropped.
  */
-export async function getCohorts(db: AnyDb, now = new Date(), weeks = 8): Promise<CohortWeek[]> {
+export async function getCohorts(db: AnyDb, now = new Date(), weeks = 8, device?: Device): Promise<CohortWeek[]> {
   const today = pacificDay(now);
   const thisWeek = weekStart(today);
   const first = addDays(thisWeek, -7 * (weeks - 1));
   const end = sql`${now.toISOString()}::timestamptz`;
   const rows = rowsOf(
     await db.execute(sql`
-      with ${dashBase(first, now)},
+      with ${dashBase(first, now, device)},
       firsts as (
         select visitor_id, min(created_at) as first_seen from ${events}
         where visitor_id <> ${SERVER_VISITOR} and visitor_id not in (select visitor_id from admin_visitors)
-          and created_at <= ${end}
+          and created_at <= ${end} ${onlyDevice(device)}
         group by visitor_id
       ),
       cohort as (

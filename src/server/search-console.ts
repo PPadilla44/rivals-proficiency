@@ -60,6 +60,7 @@ const totals = (rows: Row[] | undefined): SearchTotals => {
 };
 
 type Opts = { now?: Date; fetchFn?: Fetch; retryDelayMs?: number };
+type SearchFilter = { pageRegex?: string; device?: "mobile" | "desktop"; queryEquals?: string };
 
 /** Signs in to Google and finds the property; returns a query helper and a "days ago" date helper. */
 async function connect(opts: Opts) {
@@ -104,9 +105,14 @@ async function connect(opts: Opts) {
   }
 
   const at = (daysAgo: number) => day(new Date(now.getTime() - daysAgo * 86_400_000));
-  // `pageRegex` limits the answer to pages whose address matches it.
-  const query = async (startDate: string, endDate: string, dimensions: string[], rowLimit: number, pageRegex?: string) =>
-    (
+  // `filter` limits the answer: pages whose address matches a pattern, one device type, or one exact search phrase.
+  const query = async (startDate: string, endDate: string, dimensions: string[], rowLimit: number, filter: SearchFilter = {}) => {
+    const filters = [
+      ...(filter.pageRegex ? [{ dimension: "page", operator: "includingRegex", expression: filter.pageRegex }] : []),
+      ...(filter.device ? [{ dimension: "device", operator: "equals", expression: filter.device === "mobile" ? "MOBILE" : "DESKTOP" }] : []),
+      ...(filter.queryEquals ? [{ dimension: "query", operator: "equals", expression: filter.queryEquals }] : []),
+    ];
+    return (
       await json<{ rows?: Row[] }>(
         await f(`${API}/sites/${encodeURIComponent(site)}/searchAnalytics/query`, {
           method: "POST",
@@ -118,24 +124,26 @@ async function connect(opts: Opts) {
             dimensions,
             rowLimit,
             dataState: "all",
-            ...(pageRegex ? { dimensionFilterGroups: [{ filters: [{ dimension: "page", operator: "includingRegex", expression: pageRegex }] }] } : {}),
+            ...(filters.length ? { dimensionFilterGroups: [{ filters }] } : {}),
           }),
         }),
         "Search Console query",
       )
     ).rows;
+  };
   return { at, query };
 }
 
 /** The last 7 days of search data ending yesterday, next to the 7 days before. */
-export async function getSearchReport(opts: Opts = {}): Promise<SearchReport> {
+export async function getSearchReport(opts: Opts & { device?: "mobile" | "desktop" } = {}): Promise<SearchReport> {
   const { at, query } = await connect(opts);
   const [from, to] = [at(7), at(1)];
+  const f: SearchFilter = { device: opts.device };
   const [cur, prev, queries, pages] = await Promise.all([
-    query(from, to, [], 1),
-    query(at(14), at(8), [], 1),
-    query(from, to, ["query"], 5),
-    query(from, to, ["page"], 5),
+    query(from, to, [], 1, f),
+    query(at(14), at(8), [], 1, f),
+    query(from, to, ["query"], 5, f),
+    query(from, to, ["page"], 5, f),
   ]);
   return {
     from,
@@ -187,36 +195,75 @@ export type PageQueries = {
   from: string;
   to: string;
   totals: SearchTotals & { ctr: number | null };
-  /** The searches that showed this page, most clicks first. */
+  /** The searches that showed this page, most shown first (up to 25). */
   queries: { query: string; clicks: number; impressions: number; ctr: number | null; position: number }[];
 };
 
 /**
- * The searches behind one page: its own totals and its top 15 queries over the last `days` days ending yesterday.
+ * The searches behind one page: its own totals and its 25 most-shown queries over the last `days` days ending yesterday
+ * (Google returns up to 250 and hides rare ones; they are re-sorted here by how often they were shown, then by clicks).
  * The path must pass validPagePath; it is matched as the whole address, with or without a trailing slash, so
  * /calculator does not pick up other pages that merely start with it.
  */
-export async function getPageQueries(path: string, opts: Opts & { days?: number } = {}): Promise<PageQueries> {
+export async function getPageQueries(path: string, opts: Opts & { days?: number; device?: "mobile" | "desktop" } = {}): Promise<PageQueries> {
   if (!validPagePath(path)) throw new Error("not a page path");
   const days = opts.days ?? 7;
   const { at, query } = await connect(opts);
   const [from, to] = [at(days), at(1)];
   const trimmed = path.replace(/\/+$/, "");
   const regex = `^https?://[^/]+${trimmed}/?$`; // for "/" the trimmed path is empty, which matches the home page
-  const [total, rows] = await Promise.all([query(from, to, [], 1, regex), query(from, to, ["query"], 15, regex)]);
+  const f: SearchFilter = { pageRegex: regex, device: opts.device };
+  const [total, rows] = await Promise.all([query(from, to, [], 1, f), query(from, to, ["query"], 250, f)]);
   const t = totals(total);
   return {
     path,
     from,
     to,
     totals: { ...t, ctr: ctr(t.clicks, t.impressions) },
-    queries: (rows ?? []).map((r) => ({
-      query: r.keys?.[0] ?? "",
-      clicks: r.clicks,
-      impressions: r.impressions,
-      ctr: ctr(r.clicks, r.impressions),
-      position: r.position,
-    })),
+    queries: (rows ?? [])
+      .map((r) => ({
+        query: r.keys?.[0] ?? "",
+        clicks: r.clicks,
+        impressions: r.impressions,
+        ctr: ctr(r.clicks, r.impressions),
+        position: r.position,
+      }))
+      .sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks)
+      .slice(0, 25),
+  };
+}
+
+/** A search phrase to look up: 1 to 100 characters of letters, digits, spaces and common punctuation. */
+export const validQueryText = (q: string) => /^[\p{L}\p{N} '&.,:+_/-]{1,100}$/u.test(q.trim()) && q.trim().length > 0;
+
+export type QueryTrend = {
+  query: string;
+  from: string;
+  to: string;
+  totals: SearchTotals & { ctr: number | null };
+  /** One entry per day Google reported, oldest first. */
+  days: { day: string; clicks: number; impressions: number; position: number }[];
+};
+
+/** One exact search phrase over the last `days` days ending yesterday: its totals and a row per day. */
+export async function getQueryTrend(phrase: string, opts: Opts & { days?: number; device?: "mobile" | "desktop" } = {}): Promise<QueryTrend> {
+  const q = phrase.trim();
+  if (!validQueryText(q)) throw new Error("not a search phrase");
+  const days = opts.days ?? 28;
+  const { at, query } = await connect(opts);
+  const [from, to] = [at(days), at(1)];
+  const f: SearchFilter = { queryEquals: q.toLowerCase(), device: opts.device };
+  const [total, rows] = await Promise.all([query(from, to, [], 1, f), query(from, to, ["date"], days + 5, f)]);
+  const t = totals(total);
+  return {
+    query: q.toLowerCase(),
+    from,
+    to,
+    totals: { ...t, ctr: ctr(t.clicks, t.impressions) },
+    days: (rows ?? [])
+      .map((r) => ({ day: r.keys?.[0] ?? "", clicks: r.clicks, impressions: r.impressions, position: r.position }))
+      .filter((d) => d.day)
+      .sort((a, b) => a.day.localeCompare(b.day)),
   };
 }
 

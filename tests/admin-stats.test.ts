@@ -196,6 +196,49 @@ describe("GET /api/stats", () => {
     expect(plain.pageQueries).toBeUndefined();
   });
 
+  it("takes a search phrase only with view=search, and only a plain one", async () => {
+    const auth = { authorization: `Bearer ${TOKEN}` };
+    expect((await call(auth, "?view=overview&query=marvel")).status).toBe(400);
+    expect((await call(auth, "?query=marvel")).status).toBe(400);
+    for (const q of ["", "<b>", "a;b", "x".repeat(101)]) expect((await call(auth, `?view=search&query=${encodeURIComponent(q)}`)).status).toBe(400);
+    const res = await call(auth, "?view=search&query=marvel%20rivals");
+    expect(res.status).toBe(200);
+    expect((await res.json()).queryTrend).toEqual({ state: "off" });
+  });
+
+  it("returns a phrase's daily trend and a device-limited report from Search Console", async () => {
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    process.env.GOOGLE_SERVICE_ACCOUNT_JSON = JSON.stringify({
+      client_email: "x@example.iam.gserviceaccount.com",
+      private_key: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    });
+    const bodies: { dimensions?: string[]; dimensionFilterGroups?: { filters: { dimension: string; expression: string }[] }[] }[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const ok = (d: unknown) => new Response(JSON.stringify(d), { status: 200 });
+      if (url.includes("oauth2.googleapis.com")) return ok({ access_token: "tok" });
+      if (url.endsWith("/sites")) return ok({ siteEntry: [{ siteUrl: "sc-domain:rivalsproficiency.com" }] });
+      const body = JSON.parse(String(init?.body));
+      bodies.push(body);
+      return ok(body.dimensions?.[0] === "date" ? { rows: [{ keys: ["2026-11-18"], clicks: 1, impressions: 10, position: 4 }] } : { rows: [{ clicks: 1, impressions: 10, position: 4 }] });
+    });
+    const auth = { authorization: `Bearer ${TOKEN}` };
+
+    const trend = await (await call(auth, "?view=search&query=Marvel%20Rivals&device=phone")).json();
+    expect(trend.queryTrend).toMatchObject({ state: "ok", query: "marvel rivals", totals: { clicks: 1, impressions: 10, ctr: 0.1 }, days: [{ day: "2026-11-18", clicks: 1 }] });
+    const filters = bodies.flatMap((b) => b.dimensionFilterGroups?.[0].filters ?? []);
+    expect(filters).toContainEqual({ dimension: "device", operator: "equals", expression: "MOBILE" });
+    expect(filters).toContainEqual({ dimension: "query", operator: "equals", expression: "marvel rivals" });
+
+    // With a device and no page or phrase, the 7-day report is read live and carries no daily series.
+    bodies.length = 0;
+    const report = await (await call(auth, "?view=search&device=computer")).json();
+    expect(report.search.state).toBe("ok");
+    expect(report.search.daily).toBeUndefined();
+    expect(bodies.length).toBeGreaterThan(0);
+    expect(bodies.every((b) => b.dimensionFilterGroups?.[0].filters.some((f) => f.expression === "DESKTOP"))).toBe(true);
+  });
+
   it("limits the dashboard views to one device, and refuses an unknown one", async () => {
     await seed();
     const auth = { authorization: `Bearer ${TOKEN}` };

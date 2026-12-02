@@ -108,7 +108,7 @@ function AccountMenu({ who }: { who: Who }) {
     };
   }, [open]);
   return (
-    <div className="acct" ref={box}>
+    <div className="acct" ref={box} data-clarity-mask="True">
       <button type="button" className="acct-btn" aria-haspopup="menu" aria-expanded={open} aria-label="Account" onClick={() => setOpen((o) => !o)}>
         {who.image ? (
           // eslint-disable-next-line @next/next/no-img-element

@@ -28,7 +28,7 @@ export function Account({ link, busy, onLink, onSync, onUnlink }: Props) {
 
   if (!link) {
     return (
-      <div className="banner account">
+      <div className="banner account" data-clarity-mask="True">
         <p>
           <strong>Link your Marvel Rivals account</strong> to see estimated levels from the time you play each hero. Use your
           in-game name or your UID. Your career profile must be public in game.
@@ -57,7 +57,7 @@ export function Account({ link, busy, onLink, onSync, onUnlink }: Props) {
 
   const learning = link.pointsPerHour == null;
   return (
-    <div className="banner account">
+    <div className="banner account" data-clarity-mask="True">
       <div className="acct-meta">
         <span>
           Linked to <b>{link.rivalsName}</b> <span>(UID {link.rivalsUid})</span>

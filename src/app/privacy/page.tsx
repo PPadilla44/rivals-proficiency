@@ -116,9 +116,10 @@ export default async function PrivacyPage() {
         <p>
           For a short period I am also using Microsoft Clarity to record how
           visitors move around the site (taps, scrolling, which buttons are
-          pressed), so I can see where people get stuck. All text on the page,
-          including anything you type and your uploaded screenshots, is masked
-          and is not sent. Clarity sets two cookies of its own and sends the
+          pressed), so I can see where people get stuck. Anything you type, your
+          account name and picture, your linked Marvel Rivals name, the name
+          on a shared board and your uploaded screenshots are masked and are
+          not sent. Hero names, levels and button labels are visible. Clarity sets two cookies of its own and sends the
           recordings to Microsoft, which handles them under its{" "}
           <a href="https://www.microsoft.com/privacy/privacystatement" rel="noopener noreferrer">privacy statement</a>.
           It is not loaded for visitors in the European Economic Area, the

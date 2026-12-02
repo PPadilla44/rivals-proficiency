@@ -61,7 +61,7 @@ export default async function PublicBoardPage({ params }: PageProps<"/b/[token]"
       <BoardViewEvent own={own} />
       <header className="top">
         <div>
-          <h1 className="page-title">{board.boardName ? `${board.boardName}'s board` : `${DEFAULT_BOARD_NAME}'s board`}</h1>
+          <h1 className="page-title" data-clarity-mask="True">{board.boardName ? `${board.boardName}'s board` : `${DEFAULT_BOARD_NAME}'s board`}</h1>
           <p className="pub-sub">
             {started.length === 0
               ? "No heroes set yet"

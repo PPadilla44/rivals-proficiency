@@ -64,7 +64,41 @@ export function isForgedIssuer(iss: string): boolean {
   }
 }
 
-export function authErrorInfo(error: Error): { type: string; provider: string | null; message: string } | null {
+/**
+ * What the provider answered on a failed callback. Auth.js passes these details as the
+ * error's options instead of its `cause`, so the error itself arrives without them. It does
+ * hand them to logger.debug just before throwing, so auth.ts notes them here and
+ * reportAuthError takes them back when the error follows (milliseconds later).
+ */
+export type ProviderAnswer = { provider: string; error: string; description: string; at: number };
+
+const ANSWER_WINDOW_MS = 10_000;
+const answers: ProviderAnswer[] = [];
+
+export function noteProviderAnswer(message: string, meta: unknown, now = Date.now()): void {
+  if (message !== "OAuthCallbackError" || typeof meta !== "object" || meta === null) return;
+  const m = meta as { providerId?: unknown; error?: unknown; error_description?: unknown };
+  const clean = (v: unknown, keep: RegExp, max: number) =>
+    typeof v === "string" ? v.replace(keep, "").slice(0, max) : "";
+  while (answers.length && now - answers[0].at > ANSWER_WINDOW_MS) answers.shift();
+  if (answers.length >= 20) answers.shift();
+  answers.push({
+    provider: clean(m.providerId, /[^a-z0-9_-]/gi, 20).toLowerCase(),
+    error: clean(m.error, /[^a-z0-9_]/gi, 40).toLowerCase(),
+    description: clean(m.error_description, /[^\w .,'-]/g, 120),
+    at: now,
+  });
+}
+
+export function takeProviderAnswer(now = Date.now()): ProviderAnswer | null {
+  while (answers.length && now - answers[0].at > ANSWER_WINDOW_MS) answers.shift();
+  return answers.shift() ?? null;
+}
+
+export function authErrorInfo(
+  error: Error,
+  answer: ProviderAnswer | null = null,
+): { type: string; provider: string | null; message: string } | null {
   const type = (error as Error & { type?: string }).type ?? error.name;
   // Auth.js shapes `cause` two ways: { err, provider } for thrown errors, and
   // { providerId, error, error_description } when the provider answered with an error.
@@ -75,7 +109,9 @@ export function authErrorInfo(error: Error): { type: string; provider: string | 
     error?: unknown;
     error_description?: unknown;
   };
-  const providerError = [cause.error, cause.error_description].filter((v) => typeof v === "string").join(": ");
+  const providerError = answer
+    ? [answer.error, answer.description].filter(Boolean).join(": ")
+    : [cause.error, cause.error_description].filter((v) => typeof v === "string").join(": ");
   const inner = cause.err instanceof Error ? cause.err.message + receivedIssuer(cause.err) : "";
   const message = inner || providerError || error.message || type;
   if (AUTH_NOISE.has(type)) return null;
@@ -84,7 +120,11 @@ export function authErrorInfo(error: Error): { type: string; provider: string | 
   // The player pressed Cancel on the Discord or Google consent screen.
   if (/access_denied/i.test(`${message} ${error.message} ${providerError}`)) return null;
   const provider =
-    typeof cause.providerId === "string" ? cause.providerId : typeof cause.provider === "string" ? cause.provider : null;
+    typeof cause.providerId === "string"
+      ? cause.providerId
+      : typeof cause.provider === "string"
+        ? cause.provider
+        : answer?.provider || null;
   return { type, provider, message };
 }
 
@@ -99,7 +139,8 @@ export function alertAfter(type: string): number {
 
 /** Auth.js logger.error: keep the console output for Vercel logs, and alert on real failures. */
 export async function reportAuthError(error: Error): Promise<void> {
-  const info = authErrorInfo(error);
+  const type = (error as Error & { type?: string }).type ?? error.name;
+  const info = authErrorInfo(error, type === "OAuthCallbackError" ? takeProviderAnswer() : null);
   console.error(`[auth][error] ${info?.type ?? error.name}: ${info?.message ?? error.message}`);
   if (!info || !process.env.DATABASE_URL) return;
   const who = info.provider ?? "sign-in";

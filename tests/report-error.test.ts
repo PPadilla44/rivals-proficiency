@@ -5,7 +5,15 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "@/db/schema";
 import type { AnyDb } from "@/server/board";
 import { getProblems, reportProblem } from "@/server/alerts";
-import { BROWSER_ERRORS_PER_HOUR, alertAfter, authErrorInfo, isControlFlow, reportBrowserError } from "@/server/report-error";
+import {
+  BROWSER_ERRORS_PER_HOUR,
+  alertAfter,
+  authErrorInfo,
+  isControlFlow,
+  noteProviderAnswer,
+  reportBrowserError,
+  takeProviderAnswer,
+} from "@/server/report-error";
 
 let db: AnyDb;
 beforeEach(async () => {
@@ -153,5 +161,51 @@ describe("browser crashes", () => {
     const [row] = await getProblems(db, 1, at(4));
     expect(row).toMatchObject({ kind: "browser_error", count: BROWSER_ERRORS_PER_HOUR, lastDetail: "/calculator: x is undefined" });
     expect(await reportBrowserError(db, "x is undefined", "/calculator", at(65))).toBe(true);
+  });
+
+  // Auth.js passes the provider's details as the error's options, not its cause, so the
+  // error reaches us bare. These mirror what really arrives (Dec 2: three alerts, no provider).
+  describe("sign-in errors, provider answer from the debug hook", () => {
+    const bare = () =>
+      Object.assign(new Error("OAuth Provider returned an error. Read more at https://errors.authjs.dev#oauthcallbackerror"), {
+        type: "OAuthCallbackError",
+      });
+    const T = 1_000_000;
+
+    it("names the provider and its error code on a bare OAuthCallbackError", () => {
+      noteProviderAnswer("OAuthCallbackError", { providerId: "Discord", error: "server_error", error_description: "Internal error" }, T);
+      expect(authErrorInfo(bare(), takeProviderAnswer(T + 50))).toEqual({
+        type: "OAuthCallbackError",
+        provider: "discord",
+        message: "server_error: Internal error",
+      });
+    });
+
+    it("stays quiet when the player pressed Cancel, which only the debug hook can tell", () => {
+      noteProviderAnswer("OAuthCallbackError", { providerId: "discord", error: "access_denied", error_description: "The resource owner denied the request" }, T);
+      expect(authErrorInfo(bare(), takeProviderAnswer(T + 50))).toBeNull();
+    });
+
+    it("ignores other debug messages and answers older than ten seconds", () => {
+      noteProviderAnswer("some other message", { providerId: "discord", error: "x" }, T);
+      noteProviderAnswer("OAuthCallbackError", { providerId: "google", error: "server_error" }, T);
+      expect(takeProviderAnswer(T + 11_000)).toBeNull();
+    });
+
+    it("keeps only plain characters and a short length", () => {
+      noteProviderAnswer("OAuthCallbackError", { providerId: "g<script>", error: "bad error!", error_description: "x".repeat(500) + " https://a.b/?code=1" }, T);
+      const a = takeProviderAnswer(T + 1)!;
+      expect(a.provider).toBe("gscript");
+      expect(a.error).toBe("baderror");
+      expect(a.description.length).toBeLessThanOrEqual(120);
+    });
+
+    it("hands each answer to one error, oldest first", () => {
+      noteProviderAnswer("OAuthCallbackError", { providerId: "discord", error: "a" }, T);
+      noteProviderAnswer("OAuthCallbackError", { providerId: "google", error: "b" }, T + 5);
+      expect(takeProviderAnswer(T + 10)?.provider).toBe("discord");
+      expect(takeProviderAnswer(T + 10)?.provider).toBe("google");
+      expect(takeProviderAnswer(T + 10)).toBeNull();
+    });
   });
 });

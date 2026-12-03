@@ -4,7 +4,7 @@ import { DrizzleAdapter } from "@auth/drizzle-adapter";
 import { getDb } from "@/db";
 import { accounts, sessions, users, verificationTokens } from "@/db/schema";
 import { SERVER_VISITOR, recordEvent } from "@/server/events";
-import { reportAuthError } from "@/server/report-error";
+import { noteProviderAnswer, reportAuthError } from "@/server/report-error";
 import { DISCORD_ISSUER, buildProviders } from "@/lib/auth-providers";
 
 // Only offer providers that are configured, so one is enough to run.
@@ -35,6 +35,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth(() => ({
   pages: { error: "/" },
   // Sign-in failures happen inside Auth.js, out of reach of the app's own error reporting.
   logger: {
+    // Auth.js drops the provider's own error code from OAuthCallbackError; this is the only place it shows up.
+    debug: (message, metadata) => noteProviderAnswer(message, metadata),
     error: (error) => {
       // after() keeps the function alive until the alert is sent; outside a request it throws, so send directly.
       try {

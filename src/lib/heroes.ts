@@ -22,7 +22,7 @@ export const ROLE_SORT: Record<Role, number> = { V: 0, D: 1, S: 2, M: 3 };
 type Row = [name: string, role: Role, aliases?: string[]];
 
 // Launch roster (6 Dec 2024), then every post-launch hero in unlock order.
-// 55 heroes with Nightcrawler (13 Nov 2026).
+// 56 heroes with Dracula (Season 11.5, 11 Dec 2026). Role is the widely reported Vanguard; confirm at launch.
 const ROSTER: Row[] = [
   ["Captain America", "V"],
   ["Doctor Strange", "V"],
@@ -79,6 +79,7 @@ const ROSTER: Row[] = [
   ["The Hood", "V", ["Hood"]],
   ["Gorr the God Butcher", "D", ["Gorr"]],
   ["Nightcrawler", "S"],
+  ["Dracula", "V"],
 ];
 
 export function slugify(name: string): string {

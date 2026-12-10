@@ -89,9 +89,9 @@ describe("rate learning", () => {
 });
 
 describe("heroes", () => {
-  it("has 55 unique heroes", () => {
-    expect(HEROES).toHaveLength(55);
-    expect(new Set(HEROES.map((h) => h.id)).size).toBe(55);
+  it("has 56 unique heroes", () => {
+    expect(HEROES).toHaveLength(56);
+    expect(new Set(HEROES.map((h) => h.id)).size).toBe(56);
   });
 
   it("maps API spellings to roster ids", () => {

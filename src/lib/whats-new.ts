@@ -11,6 +11,11 @@ export type WhatsNewEntry = {
  */
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    date: "2026-12-11",
+    title: "Dracula and Season 11.5",
+    text: "Dracula (Vanguard) is on the board, so you can set his level from the first minute of the season.",
+  },
+  {
     date: "2026-11-16",
     title: "A calmer home page",
     text: "One card at the top tells you which hero is closest to Lord. There is one gold button per screen, and the search, Filter and Sort sit in a single bar.",

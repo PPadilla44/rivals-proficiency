@@ -9,6 +9,12 @@ export const FEEDBACK_URL = "https://github.com/PPadilla44/rivals-proficiency/is
 export const DATA_CHECKED = "2026-11-13";
 export const DATA_SEASON = "Season 11";
 
+/**
+ * A newly released hero whose level changes are counted separately (the "spotlight_set" event) and get
+ * their own block in the daily summary. Set to the hero's id for the first weeks after a release, then null.
+ */
+export const SPOTLIGHT_HERO: string | null = "dracula";
+
 /** "Nov 13, 2026" */
 export const DATA_CHECKED_TEXT = new Date(`${DATA_CHECKED}T12:00:00Z`).toLocaleDateString("en-US", {
   month: "short",

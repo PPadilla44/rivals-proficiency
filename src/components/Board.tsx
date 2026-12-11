@@ -30,6 +30,7 @@ import { armFor, showsExample, type ExampleMode } from "@/lib/ab";
 import { EXAMPLE_BOARD } from "@/lib/example-board";
 import { OFFLINE_SAVE_MESSAGE, requeueFailed } from "@/lib/save-queue";
 import { SHARE_MIN_LORD, lordCount, shareEligible } from "@/lib/share-card";
+import { SPOTLIGHT_HERO } from "@/lib/site";
 
 // The share sheet and its drawing code load only when someone opens it.
 const ShareSheet = lazy(() => import("./ShareSheet"));
@@ -271,7 +272,15 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
   // Level changes are batched: at most one event a minute, plus one when the tab is hidden.
   // "heroes" is how many different heroes changed, "taps" every single change (a button tap counts as one).
   const levelEdits = useRef({ count: 0, heroes: new Set<string>(), last: 0 });
+  // The newly released hero (if any) is counted on its own: how many changes, and the level it ended on.
+  const spotlightEdits = useRef({ taps: 0, level: 0, dirty: false });
   const flushLevelEvent = useCallback(() => {
+    const sp = spotlightEdits.current;
+    if (SPOTLIGHT_HERO && sp.dirty) {
+      track("spotlight_set", { hero: SPOTLIGHT_HERO, taps: sp.taps, level: sp.level, mode });
+      sp.taps = 0;
+      sp.dirty = false;
+    }
     const e = levelEdits.current;
     if (!e.count) return;
     track("level_set", { heroes: e.heroes.size, taps: e.count, mode });
@@ -395,6 +404,11 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
       if (held) holdRun.current = { id: heroId, at: t };
       if (!sameHold) levelEdits.current.count += 1;
       levelEdits.current.heroes.add(heroId);
+      if (SPOTLIGHT_HERO && heroId === SPOTLIGHT_HERO) {
+        if (!sameHold) spotlightEdits.current.taps += 1;
+        spotlightEdits.current.level = v;
+        spotlightEdits.current.dirty = true;
+      }
       // Steps from holding a button are the fast way already; only single taps count toward the tip.
       if (held) stepStreak.current.n = 0;
       else if (!fromEstimate) noteStep(heroId, v);

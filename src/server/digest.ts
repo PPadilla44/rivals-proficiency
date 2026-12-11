@@ -1,5 +1,8 @@
 import { and, eq, gte, sql } from "drizzle-orm";
 import { events, heroLevels, users } from "@/db/schema";
+import { HEROES } from "@/lib/heroes";
+import { CHAMPION, LORD } from "@/lib/proficiency";
+import { SPOTLIGHT_HERO } from "@/lib/site";
 import { SITE_URL } from "@/lib/site-url";
 import { getProblems, sendWebhook, type Send } from "./alerts";
 import { countScans, type AnyDb } from "./board";
@@ -245,6 +248,104 @@ export function retentionLine(r: NewVisitorRetention): string {
   return `New visitors first seen ${day(r.from)} to ${day(new Date(r.to.getTime() - 1))}: came back or signed in ${r.kept} of ${r.visitors} (${pct(r.kept, r.visitors)}) · target about 10%`;
 }
 
+export type Spotlight = {
+  /** People who changed the hero's level in the window, by how they use the site. */
+  people: number;
+  guests: number;
+  signedIn: number;
+  /** Every change they made (a button tap or a hold is one change). */
+  taps: number;
+  /** The level each person ended on, summed up. */
+  median: number;
+  average: number;
+  highest: number;
+  lord: number;
+  champion: number;
+  /** All time: people who changed the level, and accounts that have the hero set (import included). */
+  totalPeople: number;
+  accounts: number;
+  accountAverage: number;
+};
+
+/**
+ * How a newly released hero is being used: who changed the level, and how far they took it. Guests are counted
+ * from the "spotlight_set" event (a person is a browser); accounts from the saved levels, which also include imports.
+ */
+export async function getSpotlight(db: AnyDb, hero: string, since: Date, until: Date): Promise<Spotlight> {
+  const from = since.toISOString();
+  const to = until.toISOString();
+  const [w] = rowsOf(
+    await db.execute(sql`
+      with s as (
+        select ${events.visitorId} as visitor_id, ${events.props} as props, ${events.createdAt} as created_at
+        from ${events}
+        where ${events.name} = 'spotlight_set' and ${events.props}->>'hero' = ${hero}
+          and ${events.createdAt} >= ${from}::timestamptz and ${events.createdAt} <= ${to}::timestamptz
+      ),
+      latest as (
+        select distinct on (visitor_id) visitor_id, (props->>'level')::int as level, props->>'mode' as mode
+        from s
+        order by visitor_id, created_at desc
+      )
+      select
+        count(*) as people,
+        count(*) filter (where mode = 'guest') as guests,
+        count(*) filter (where mode is distinct from 'guest') as signed_in,
+        coalesce(percentile_cont(0.5) within group (order by level), 0) as median,
+        coalesce(avg(level), 0) as average,
+        coalesce(max(level), 0) as highest,
+        count(*) filter (where level >= ${LORD}) as lord,
+        count(*) filter (where level >= ${CHAMPION}) as champion,
+        (select coalesce(sum(coalesce((props->>'taps')::int, 1)), 0) from s) as taps
+      from latest
+    `),
+  );
+  const [t] = rowsOf(
+    await db.execute(sql`
+      select count(distinct ${events.visitorId}) as people from ${events}
+      where ${events.name} = 'spotlight_set' and ${events.props}->>'hero' = ${hero}
+        and ${events.createdAt} <= ${to}::timestamptz
+    `),
+  );
+  const [a] = rowsOf(
+    await db.execute(sql`
+      select count(*) as accounts, coalesce(avg(${heroLevels.level}), 0) as average
+      from ${heroLevels} where ${heroLevels.heroId} = ${hero}
+    `),
+  );
+  return {
+    people: num(w?.people),
+    guests: num(w?.guests),
+    signedIn: num(w?.signed_in),
+    taps: num(w?.taps),
+    median: num(w?.median),
+    average: num(w?.average),
+    highest: num(w?.highest),
+    lord: num(w?.lord),
+    champion: num(w?.champion),
+    totalPeople: num(t?.people),
+    accounts: num(a?.accounts),
+    accountAverage: num(a?.average),
+  };
+}
+
+const oneDecimal = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+
+/** The "New hero" block of the daily message. */
+export function spotlightLines(name: string, s: Spotlight): string[] {
+  const head = `**New hero: ${name}**`;
+  if (!s.totalPeople && !s.accounts) return [head, `No level changes yet`];
+  const each = s.people ? oneDecimal(Math.round((s.taps / s.people) * 10) / 10) : "0";
+  return [
+    head,
+    `${s.people} ${s.people === 1 ? "person" : "people"} changed the level (guests ${s.guests}, signed in ${s.signedIn}) · ${each} changes each`,
+    s.people
+      ? `Level they ended on: middle ${oneDecimal(Math.round(s.median * 10) / 10)}, average ${oneDecimal(Math.round(s.average * 10) / 10)}, highest ${s.highest} · ${s.lord} at Lord (${LORD}+) or higher · ${s.champion} at Champion (${CHAMPION}+)`
+      : `Level they ended on: nobody in this window`,
+    `Since launch: ${s.totalPeople} ${s.totalPeople === 1 ? "person" : "people"} changed it · ${s.accounts} account${s.accounts === 1 ? "" : "s"} ${s.accounts === 1 ? "has" : "have"} it set${s.accounts ? `, average level ${oneDecimal(Math.round(s.accountAverage * 10) / 10)}` : ""}`,
+  ];
+}
+
 const DEVICE_LABEL: Record<string, string> = { mobile: "phone", desktop: "computer" };
 
 /**
@@ -257,7 +358,8 @@ export async function buildDigest(
 ): Promise<string> {
   const now = opts.now ?? new Date();
   const dayAgo = new Date(now.getTime() - DAY);
-  const [kept, search, today, before, week, refs, eng, fresh, problems, reads, [{ accounts }], notes, notesOpened, link] = await Promise.all([
+  const spotlightName = SPOTLIGHT_HERO ? HEROES.find((h) => h.id === SPOTLIGHT_HERO)?.name : undefined;
+  const [kept, search, today, before, week, refs, eng, fresh, problems, reads, [{ accounts }], notes, notesOpened, link, spotlight] = await Promise.all([
     getNewVisitorRetention(db, now),
     (opts.search ?? (() => searchSection({ now })))(),
     getStats(db, 1, now),
@@ -272,6 +374,7 @@ export async function buildDigest(
     countFeedback(db, dayAgo, now),
     countFeedbackOpens(db, dayAgo, now),
     getBoardLinkStats(db, dayAgo, now),
+    SPOTLIGHT_HERO && spotlightName ? getSpotlight(db, SPOTLIGHT_HERO, dayAgo, now) : Promise.resolve(null),
   ]);
 
   const device = (d: string) => today.devices.find((x) => x.device === d)?.visitors ?? 0;
@@ -297,6 +400,7 @@ export async function buildDigest(
     `Changed nothing: read the page ${eng.readOnly} · left within 20 seconds ${eng.bounced} · on phones: read ${eng.readOnlyPhone} · left ${eng.bouncedPhone}`,
     `Heroes updated ${today.levelSets} (${before.levelSets}) · ${tapsPerHero} changes per hero (1.0 means typed or held, higher means repeated taps)`,
     ``,
+    ...(spotlight && spotlightName ? [...spotlightLines(spotlightName, spotlight), ``] : []),
     `**Accounts**`,
     `New ${today.newAccounts} (${before.newAccounts}) · ${accounts} in total`,
     ...fresh.map(

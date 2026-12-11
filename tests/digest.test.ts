@@ -190,6 +190,9 @@ describe("spotlight hero", () => {
     expect(spotlightLines("Dracula", empty)).toEqual(["**New hero: Dracula**", "No level changes yet"]);
     const lines = spotlightLines("Dracula", { ...empty, people: 3, guests: 2, signedIn: 1, taps: 10, median: 20, average: 29, highest: 55, lord: 2, champion: 1, totalPeople: 4, accounts: 1, accountAverage: 30 });
     expect(lines[1]).toBe("3 people changed the level (guests 2, signed in 1) · 3.3 changes each");
+    expect(spotlightLines("Dracula", { ...empty, people: 1, guests: 1, taps: 1, median: 2, average: 2, highest: 2, totalPeople: 1 })[1]).toBe(
+      "1 person changed the level (guests 1, signed in 0) · 1 change each",
+    );
     expect(lines[2]).toBe("Level they ended on: middle 20, average 29, highest 55 · 2 at Lord (20+) or higher · 1 at Champion (50+)");
     expect(lines[3]).toBe("Since launch: 4 people changed it · 1 account has it set, average level 30");
   });

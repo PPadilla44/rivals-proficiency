@@ -338,7 +338,7 @@ export function spotlightLines(name: string, s: Spotlight): string[] {
   const each = s.people ? oneDecimal(Math.round((s.taps / s.people) * 10) / 10) : "0";
   return [
     head,
-    `${s.people} ${s.people === 1 ? "person" : "people"} changed the level (guests ${s.guests}, signed in ${s.signedIn}) · ${each} changes each`,
+    `${s.people} ${s.people === 1 ? "person" : "people"} changed the level (guests ${s.guests}, signed in ${s.signedIn}) · ${each} ${each === "1" ? "change" : "changes"} each`,
     s.people
       ? `Level they ended on: middle ${oneDecimal(Math.round(s.median * 10) / 10)}, average ${oneDecimal(Math.round(s.average * 10) / 10)}, highest ${s.highest} · ${s.lord} at Lord (${LORD}+) or higher · ${s.champion} at Champion (${CHAMPION}+)`
       : `Level they ended on: nobody in this window`,

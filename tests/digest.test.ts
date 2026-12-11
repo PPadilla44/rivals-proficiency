@@ -5,7 +5,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "@/db/schema";
 import type { AnyDb } from "@/server/board";
 import { SERVER_VISITOR, getReferrers, getStats, recordEvent } from "@/server/events";
-import { buildDigest, getEngagement, getNewVisitorRetention, retentionLine, sendDailyDigest, shareLine } from "@/server/digest";
+import { buildDigest, getEngagement, getNewVisitorRetention, getSpotlight, retentionLine, sendDailyDigest, shareLine, spotlightLines } from "@/server/digest";
 
 let db: AnyDb;
 beforeEach(async () => {
@@ -160,5 +160,37 @@ describe("daily digest", () => {
     vi.stubEnv("ALERT_WEBHOOK_URL", "");
     expect(await sendDailyDigest(db, { now })).toMatchObject({ sent: false, reason: "no_webhook" });
     vi.unstubAllEnvs();
+  });
+});
+
+describe("spotlight hero", () => {
+  it("counts people who changed the level, and where they ended up", async () => {
+    const set = (visitorId: string, mode: string, taps: number, level: number, h: number) =>
+      recordEvent(db, { name: "spotlight_set", visitorId, props: { hero: "dracula", taps, level, mode }, at: hoursAgo(h) });
+    // Guest A moves twice (ends at 12), guest B reaches Lord, signed-in C reaches Champion.
+    await set("spot-guest-a1", "guest", 3, 7, 5);
+    await set("spot-guest-a1", "guest", 2, 12, 4);
+    await set("spot-guest-b1", "guest", 1, 20, 3);
+    await set("spot-user-c01", "user", 4, 55, 2);
+    // Another hero, and an older event outside the window.
+    await recordEvent(db, { name: "spotlight_set", visitorId: "spot-guest-d1", props: { hero: "hela", taps: 1, level: 30, mode: "guest" }, at: hoursAgo(2) });
+    await set("spot-guest-e1", "guest", 1, 9, 40);
+    await db.insert(schema.heroLevels).values([
+      { userId: "u1", heroId: "dracula", level: 30 },
+      { userId: "u1", heroId: "hela", level: 3 },
+    ]);
+
+    const s = await getSpotlight(db, "dracula", hoursAgo(24), now);
+    expect(s).toMatchObject({ people: 3, guests: 2, signedIn: 1, taps: 10, highest: 55, lord: 2, champion: 1, median: 20, totalPeople: 4, accounts: 1, accountAverage: 30 });
+    expect(s.average).toBeCloseTo((12 + 20 + 55) / 3);
+  });
+
+  it("reads clearly, including before anyone has used it", () => {
+    const empty = { people: 0, guests: 0, signedIn: 0, taps: 0, median: 0, average: 0, highest: 0, lord: 0, champion: 0, totalPeople: 0, accounts: 0, accountAverage: 0 };
+    expect(spotlightLines("Dracula", empty)).toEqual(["**New hero: Dracula**", "No level changes yet"]);
+    const lines = spotlightLines("Dracula", { ...empty, people: 3, guests: 2, signedIn: 1, taps: 10, median: 20, average: 29, highest: 55, lord: 2, champion: 1, totalPeople: 4, accounts: 1, accountAverage: 30 });
+    expect(lines[1]).toBe("3 people changed the level (guests 2, signed in 1) · 3.3 changes each");
+    expect(lines[2]).toBe("Level they ended on: middle 20, average 29, highest 55 · 2 at Lord (20+) or higher · 1 at Champion (50+)");
+    expect(lines[3]).toBe("Since launch: 4 people changed it · 1 account has it set, average level 30");
   });
 });

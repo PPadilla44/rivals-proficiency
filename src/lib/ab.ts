@@ -4,7 +4,7 @@
  */
 export type Arm = "a" | "b";
 
-/** Example board rollout, set by the example-board flag in Vercel. */
+/** Example board rollout, set by EXAMPLE_BOARD_MODE in src/lib/site.ts. */
 export type ExampleMode = "off" | "test" | "on";
 
 /** FNV-1a: small, fast, and spreads similar ids evenly. */

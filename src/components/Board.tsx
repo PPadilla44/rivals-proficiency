@@ -56,7 +56,7 @@ type Props = {
   /** Guest-only: a button that signs in and leads to the screenshot import. */
   /** Playtime sync is available (stats API key configured). */
   syncEnabled: boolean;
-  /** Whether first-time visitors see an example board (the example-board flag). */
+  /** Whether first-time visitors see an example board (EXAMPLE_BOARD_MODE). */
   exampleMode?: ExampleMode;
 };
 

@@ -1,3 +1,5 @@
+import type { ExampleMode } from "./ab";
+
 export const KOFI_URL = "https://ko-fi.com/pablopadilla";
 export const FEEDBACK_URL = "https://github.com/PPadilla44/rivals-proficiency/issues/new/choose";
 
@@ -14,6 +16,14 @@ export const DATA_SEASON = "Season 11";
  * their own block in the daily summary. Set to the hero's id for the first weeks after a release, then null.
  */
 export const SPOTLIGHT_HERO: string | null = "dracula";
+
+/**
+ * What a first-time visitor sees: "on" shows everyone the example board before their own empty one, "off" the
+ * empty board, "test" the example to half. This was a Vercel flag for the example test (10% of new visitors came
+ * back with the example, 3% without). Every read of a flag counts against the free plan's request limit, so it is
+ * a constant now: change it here and deploy.
+ */
+export const EXAMPLE_BOARD_MODE: ExampleMode = "on";
 
 /** "Nov 13, 2026" */
 export const DATA_CHECKED_TEXT = new Date(`${DATA_CHECKED}T12:00:00Z`).toLocaleDateString("en-US", {

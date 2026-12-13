@@ -9,9 +9,9 @@ import { PreviewTools } from "@/components/PreviewTools";
 import { getHeroPortraits } from "@/lib/portraits";
 import { visionConfigured } from "@/lib/vision";
 import { playtimeSyncEnabled } from "@/lib/flags";
-import { exampleBoardMode, playtimeSyncFlag } from "@/flags";
+import { playtimeSyncFlag } from "@/flags";
 import { SITE_URL } from "@/lib/site-url";
-import { DATA_CHECKED, DATA_CHECKED_TEXT, DATA_SEASON } from "@/lib/site";
+import { DATA_CHECKED, DATA_CHECKED_TEXT, DATA_SEASON, EXAMPLE_BOARD_MODE } from "@/lib/site";
 import { HEROES } from "@/lib/heroes";
 import { CHAMPION, DEFAULT_POINTS_PER_HOUR, LORD, MAX_LEVEL, pointsBetween } from "@/lib/proficiency";
 import Link from "next/link";
@@ -104,8 +104,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     playtimeSyncEnabled(session?.user, () => playtimeSyncFlag()),
   ]);
 
-  // Only an untouched board can show the example, so skip the flag lookup for everyone else.
-  const exampleMode = board && Object.keys(board.levels).length ? "off" : await exampleBoardMode();
+  // Only an untouched board can show the example.
+  const exampleMode = board && Object.keys(board.levels).length ? "off" : EXAMPLE_BOARD_MODE;
 
   async function doSignIn(formData: FormData) {
     "use server";

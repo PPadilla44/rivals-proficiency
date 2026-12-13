@@ -3,6 +3,7 @@ import { splitForDiscord } from "@/server/digest";
 import { armFor, showsExample } from "@/lib/ab";
 import { EXAMPLE_LEVELS } from "@/lib/example-board";
 import { isHeroId } from "@/lib/heroes";
+import { EXAMPLE_BOARD_MODE } from "@/lib/site";
 import { CHAMPION, LORD } from "@/lib/proficiency";
 
 describe("split assignment", () => {
@@ -14,11 +15,19 @@ describe("split assignment", () => {
     for (const id of ids.slice(0, 50)) expect(armFor(id, "example")).toBe(armFor(id, "example"));
   });
 
-  it("follows the flag: nobody when off, half in the test, everyone when on", () => {
+  it("follows the mode: nobody when off, half in the test, everyone when on", () => {
     const ids = Array.from({ length: 200 }, (_, i) => `v-${i}-abcdef`);
     expect(ids.some((id) => showsExample("off", id))).toBe(false);
     expect(ids.every((id) => showsExample("on", id))).toBe(true);
     for (const id of ids) expect(showsExample("test", id)).toBe(armFor(id, "example") === "b");
+  });
+});
+
+describe("example board mode", () => {
+  it("is a constant in the code, set to show everyone the example", () => {
+    // It used to be a Vercel flag read on every home page load, which counted against the free plan's request limit.
+    expect(["off", "test", "on"]).toContain(EXAMPLE_BOARD_MODE);
+    expect(EXAMPLE_BOARD_MODE).toBe("on");
   });
 });
 

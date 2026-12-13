@@ -7,6 +7,7 @@ import { HEROES } from "@/lib/heroes";
 import { DEFAULT_POINTS_PER_HOUR, MAX_LEVEL, clampLevel, pointsBetween, tierOf } from "@/lib/proficiency";
 import { REWARD_KIND_LABEL } from "@/lib/proficiency-rewards";
 import { referrerSite, track } from "@/lib/track";
+import { GoalDoor } from "./GoalDoor";
 import { LevelStepper, Portrait, portraitTier } from "./bits";
 
 // Same key the board saves guest levels under.
@@ -296,6 +297,7 @@ export function Calculator({ boardLevels }: Props) {
                 <small className={result.days != null ? "stat-extra" : undefined}>{result.days != null ? `in ${daysText(result.days)}` : "set hours a week"}</small>
               </div>
             </div>
+            <GoalDoor from="calc" />
           </section>
 
           {box}

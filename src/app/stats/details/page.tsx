@@ -39,6 +39,16 @@ function Totals({ s, title }: { s: Stats; title: string }) {
       s.kofiClicks,
       `header ${s.kofiClicksBy.header}, footer ${s.kofiClicksBy.footer}, after an import ${s.kofiClicksBy.import}`,
     ],
+    [
+      "Goal line: calculator",
+      s.goal.calc.pressed,
+      `seen by ${s.goal.calc.seen}, answers: yes ${s.goal.calc.yes}, only if free ${s.goal.calc.free}, no ${s.goal.calc.no}`,
+    ],
+    [
+      "Goal line: board",
+      s.goal.board.pressed,
+      `seen by ${s.goal.board.seen}, answers: yes ${s.goal.board.yes}, only if free ${s.goal.board.free}, no ${s.goal.board.no}`,
+    ],
     ["Could share", s.shareReady, "had 3 or more heroes at Lord or higher"],
     ["Opened Share", s.shareOpens, `button ${s.shareOpensBy.button}, nudge ${s.shareOpensBy.nudge}, idle nudge ${s.shareOpensBy.idle}`],
     ["Shared a picture", s.shareDone, `share sheet ${s.shareBy.share}, saved ${s.shareBy.save}, copied ${s.shareBy.copy}`],

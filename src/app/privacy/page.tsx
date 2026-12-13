@@ -20,7 +20,7 @@ export default async function PrivacyPage() {
         <div>
           <h1 className="page-title">Privacy</h1>
           <p className="sub">
-            Updated November 17, 2026. Short version: only what the board
+            Updated December 13, 2026. Short version: only what the board
             needs, never sold.
           </p>
         </div>
@@ -98,8 +98,9 @@ export default async function PrivacyPage() {
         <p>
           The board also records a few anonymous actions so I can tell whether
           it is useful: a visit, whether a page stayed open for 20 seconds or was
-          scrolled, changing levels (how many, not which heroes), and opening,
-          reading and saving a screenshot import. When I am testing two versions of a page, it also records which one you were shown. Each notes
+          scrolled, changing levels (how many, and for the newest hero which hero and level, so I can see how new heroes are
+          used), using the calculator, tapping the Ko-fi links, pressing the weekly goals line and answering its
+          one question, and opening, reading and saving a screenshot import. When I am testing two versions of a page, it also records which one you were shown. Each notes
           whether you are on a phone or a computer and which site you arrived from
           (the site name only), and is tied to a random id
           stored in your browser, not a cookie, plus your account if you are

@@ -4,8 +4,8 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "@/db/schema";
 import type { AnyDb } from "@/server/board";
-import { SERVER_VISITOR, getReferrers, getStats, recordEvent } from "@/server/events";
-import { buildDigest, getEngagement, getNewVisitorRetention, getSpotlight, retentionLine, sendDailyDigest, shareLine, spotlightLines } from "@/server/digest";
+import { SERVER_VISITOR, getGoalTest, getReferrers, getStats, recordEvent } from "@/server/events";
+import { buildDigest, getEngagement, getNewVisitorRetention, getSpotlight, goalLines, retentionLine, sendDailyDigest, shareLine, spotlightLines } from "@/server/digest";
 
 let db: AnyDb;
 beforeEach(async () => {
@@ -195,5 +195,52 @@ describe("spotlight hero", () => {
     );
     expect(lines[2]).toBe("Level they ended on: middle 20, average 29, highest 55 · 2 at Lord (20+) or higher · 1 at Champion (50+)");
     expect(lines[3]).toBe("Since launch: 4 people changed it · 1 account has it set, average level 30");
+  });
+});
+
+describe("weekly goal test", () => {
+  const calc = (visitorId: string, props: Record<string, string>, h: number) =>
+    recordEvent(db, { name: "calc", visitorId, props: { ...props, device: "mobile" }, at: hoursAgo(h) });
+
+  it("counts people, split by where the line was shown", async () => {
+    // Calculator: three see it, two press it, one says yes and one only if free (a person pressing twice counts once).
+    for (const v of ["goal-calc-a1", "goal-calc-b1", "goal-calc-c1"]) await calc(v, { action: "goal_seen", from: "calc" }, 5);
+    await calc("goal-calc-a1", { action: "goal", from: "calc" }, 4);
+    await calc("goal-calc-a1", { action: "goal", from: "calc" }, 3);
+    await calc("goal-calc-b1", { action: "goal", from: "calc" }, 4);
+    await calc("goal-calc-a1", { action: "goal_answer", from: "calc", answer: "yes" }, 3);
+    await calc("goal-calc-b1", { action: "goal_answer", from: "calc", answer: "free" }, 3);
+    // Board: one sees it and says no. Other calculator events and old events are ignored.
+    await calc("goal-board-a1", { action: "goal_seen", from: "board" }, 2);
+    await calc("goal-board-a1", { action: "goal", from: "board" }, 2);
+    await calc("goal-board-a1", { action: "goal_answer", from: "board", answer: "no" }, 1);
+    await calc("goal-calc-d1", { action: "use" }, 2);
+    await calc("goal-calc-e1", { action: "goal_seen", from: "calc" }, 40);
+    // A made-up answer or spot is dropped.
+    await calc("goal-calc-f1", { action: "goal_answer", from: "calc", answer: "maybe" }, 2);
+    await calc("goal-calc-g1", { action: "goal_seen", from: "elsewhere" }, 2);
+
+    const g = await getGoalTest(db, hoursAgo(24), now);
+    expect(g.calc).toEqual({ seen: 3, pressed: 2, yes: 1, free: 1, no: 0 });
+    expect(g.board).toEqual({ seen: 1, pressed: 1, yes: 0, free: 0, no: 1 });
+  });
+
+  it("reads clearly, including before it has been shown", () => {
+    const none = { seen: 0, pressed: 0, yes: 0, free: 0, no: 0 };
+    expect(goalLines({ calc: none, board: none })).toEqual(["Calculator: not shown yet", "Board: not shown yet"]);
+    expect(goalLines({ calc: { seen: 40, pressed: 4, yes: 1, free: 2, no: 0 }, board: none })).toEqual([
+      "Calculator: seen by 40 · pressed 4 (10%) · yes 1 · only if free 2 · no 0",
+      "Board: not shown yet",
+    ]);
+  });
+
+  it("appears in the daily digest and on the details numbers", async () => {
+    await seed();
+    await calc("goal-calc-a1", { action: "goal_seen", from: "calc" }, 2);
+    await calc("goal-calc-a1", { action: "goal", from: "calc" }, 2);
+    const text = await buildDigest(db, { now, search: async () => [] });
+    expect(text).toContain("**Weekly goal test**");
+    expect(text).toContain("Calculator: seen by 1 · pressed 1 (100%) · yes 0 · only if free 0 · no 0");
+    expect((await getStats(db, 1, now)).goal.calc).toMatchObject({ seen: 1, pressed: 1 });
   });
 });

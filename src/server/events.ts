@@ -128,12 +128,44 @@ export type Stats = {
   shareOpensBy: { button: number; nudge: number; idle: number };
   shareDone: number;
   shareBy: { share: number; save: number; copy: number };
+  /** The weekly-goal test (two spots), counted in people. */
+  goal: GoalTest;
   daily: { day: string; visitors: number; interacted: number; levelSets: number; importsSaved: number }[];
   /** Split by phone or computer. Only events recorded with a device are counted. */
   devices: { device: string; visitors: number; interacted: number; signedIn: number; levelSets: number }[];
 };
 
 const n = (v: unknown) => Number(v ?? 0);
+
+/** The weekly-goal test: people (not presses) who saw the line, pressed it, and answered each way. */
+export type GoalCounts = { seen: number; pressed: number; yes: number; free: number; no: number };
+export type GoalTest = { calc: GoalCounts; board: GoalCounts };
+
+const emptyGoal = (): GoalCounts => ({ seen: 0, pressed: 0, yes: 0, free: 0, no: 0 });
+
+/** Counts for the goal test in a window, split by where the line was shown (calculator or board). */
+export async function getGoalTest(db: AnyDb, since: Date, until: Date): Promise<GoalTest> {
+  const rows = await db.execute(sql`
+    select ${events.props}->>'from' as spot, ${events.props}->>'action' as action, ${events.props}->>'answer' as answer,
+      count(distinct ${events.visitorId}) as people
+    from ${events}
+    where ${events.name} = 'calc' and ${events.props}->>'action' in ('goal_seen', 'goal', 'goal_answer')
+      and ${events.createdAt} >= ${since.toISOString()}::timestamptz and ${events.createdAt} <= ${until.toISOString()}::timestamptz
+    group by 1, 2, 3
+  `);
+  const list = (rows as unknown as { rows?: Record<string, unknown>[] }).rows ?? (rows as unknown as Record<string, unknown>[]);
+  const out: GoalTest = { calc: emptyGoal(), board: emptyGoal() };
+  for (const r of list) {
+    const spot = r.spot === "calc" || r.spot === "board" ? r.spot : null;
+    if (!spot) continue;
+    const c = out[spot];
+    const people = n(r.people);
+    if (r.action === "goal_seen") c.seen += people;
+    else if (r.action === "goal") c.pressed += people;
+    else if (r.action === "goal_answer" && (r.answer === "yes" || r.answer === "free" || r.answer === "no")) c[r.answer] += people;
+  }
+  return out;
+}
 
 /** Counts for the last `days` days (UTC). */
 export async function getStats(db: AnyDb, days: number, now = new Date()): Promise<Stats> {
@@ -232,6 +264,7 @@ export async function getStats(db: AnyDb, days: number, now = new Date()): Promi
     shareOpensBy: { button: n(r?.share_open_button), nudge: n(r?.share_open_nudge), idle: n(r?.share_open_idle) },
     shareDone: n(r?.share_done),
     shareBy: { share: n(r?.share_by_share), save: n(r?.share_by_save), copy: n(r?.share_by_copy) },
+    goal: await getGoalTest(db, since, now),
     daily: list.map((d) => ({
       day: String(d.day),
       visitors: n(d.visitors),

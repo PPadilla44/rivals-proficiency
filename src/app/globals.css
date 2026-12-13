@@ -553,6 +553,16 @@ footer.foot .foot-kofi:hover { color: var(--ink); text-decoration: none; }
 .calc-headline { margin: 0; font-size: 19px; line-height: 1.4; color: var(--ink-2); }
 .calc-headline b { color: var(--ink); }
 .calc-answer .stat-row { max-width: none; }
+/* Weekly goal test line: quiet text, then one small question. Both spots (calculator, board) share it. */
+.goal-door { margin: 0; font-size: 13px; color: var(--ink-3); }
+.goal-line { align-self: flex-start; padding: 6px 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--ink-3); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.goal-line:hover { color: var(--ink-2); }
+.goal-line:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.goal-ask { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 10px; background: var(--panel-2); }
+.goal-ask p { margin: 0; color: var(--ink-2); line-height: 1.45; }
+.goal-answers { display: flex; flex-wrap: wrap; gap: 8px; }
+.goal-thanks { padding: 6px 0; }
+.board-main > .goal-door { margin-bottom: 10px; }
 .calc-answer .stat { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 10px; background: var(--panel-2); }
 .calc-rewards { list-style: none; margin: 0; padding: 0; display: grid; }
 .calc-rewards li { display: grid; grid-template-columns: 64px 1fr auto; gap: 12px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14.5px; }

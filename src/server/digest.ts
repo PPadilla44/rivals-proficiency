@@ -6,7 +6,7 @@ import { SPOTLIGHT_HERO } from "@/lib/site";
 import { SITE_URL } from "@/lib/site-url";
 import { getProblems, sendWebhook, type Send } from "./alerts";
 import { countScans, type AnyDb } from "./board";
-import { SERVER_VISITOR, getGoalTest, getReferrers, getStats, recordEvent, type GoalCounts, type GoalTest } from "./events";
+import { SERVER_VISITOR, getEntryTracking, getGoalTest, getReferrers, getStats, recordEvent, type EntryTracking, type GoalCounts, type GoalTest } from "./events";
 import { searchSection } from "./search-console";
 import { boardLinkLine, getBoardLinkStats } from "./board-link-stats";
 import { countFeedback, countFeedbackOpens, type FeedbackCounts } from "./feedback";
@@ -64,6 +64,8 @@ export type Engagement = {
   shareBy: { share: number; save: number; copy: number };
   /** The weekly-goal test: the line shown on the calculator and the board, in people. */
   goal: GoalTest;
+  /** Guests who pressed Import before signing in, and who used the typing or holding shortcuts, in people. */
+  entry: EntryTracking;
 };
 
 /** "Could share 5 · opened 2 (button 1, nudge 1, idle nudge 0) · shared 1 (share sheet 1, saved 0, copied 0)". Visitors, except the ways, which count pictures. */
@@ -98,6 +100,14 @@ export function goalSpotLine(label: string, c: GoalCounts): string {
 /** The two spots of the weekly-goal test, one line each. */
 export function goalLines(g: GoalTest): string[] {
   return [goalSpotLine("Calculator", g.calc), goalSpotLine("Board", g.board)];
+}
+
+/** Two lines: guests pressing Import (which sends them to sign in), and the level-entry shortcuts. */
+export function entryLines(e: EntryTracking): string[] {
+  const gate = e.gatePressed
+    ? `Import before sign-in: guests pressed it ${e.gatePressed} · signed in after ${e.gateSignedIn} (${Math.round((e.gateSignedIn / e.gatePressed) * 100)}%)`
+    : "Import before sign-in: no guest has pressed it";
+  return [gate, `Level entry: typed or jumped ${e.typed} · held a button ${e.held} · saw the tip ${e.tipShown}`];
 }
 
 /** "Ko-fi clicks: header 1 · footer 0 · after an import 2", or "none yet". */
@@ -198,6 +208,7 @@ export async function getEngagement(db: AnyDb, since: Date, until: Date): Promis
     shareDone: num(i?.share_done),
     shareBy: { share: num(i?.share_by_share), save: num(i?.share_by_save), copy: num(i?.share_by_copy) },
     goal: await getGoalTest(db, since, until),
+    entry: await getEntryTracking(db, since, until),
   };
 }
 
@@ -432,6 +443,9 @@ export async function buildDigest(
     ``,
     `**Weekly goal test** (a line that says "coming soon", then asks about $5 a month)`,
     ...goalLines(eng.goal),
+    ``,
+    `**Import gate and level entry** (in people)`,
+    ...entryLines(eng.entry),
     ``,
     `**Feedback**`,
     feedbackLine(notes, notesOpened),

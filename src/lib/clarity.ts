@@ -7,7 +7,7 @@ export const CLARITY_ID = "zmfpwkpqwa";
 type ClarityFn = (...args: unknown[]) => void;
 
 /** Events worth filtering recordings by. Anything else is not sent. */
-const FILTER_EVENTS = new Set(["import_open", "import_read", "import_save", "share", "board_cta", "exact_prompt"]);
+const FILTER_EVENTS = new Set(["import_open", "import_read", "import_save", "import_gate", "share", "board_cta", "exact_prompt"]);
 
 /** The Clarity event name for a site event ("share" with action "open" becomes "share_open"), or null if not one to send. */
 export function clarityEventName(name: string, props?: Record<string, unknown>): string | null {

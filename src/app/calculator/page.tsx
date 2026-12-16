@@ -15,8 +15,10 @@ const TO_LORD = pointsBetween(1, LORD);
 const TO_CHAMPION = pointsBetween(1, CHAMPION);
 const LORD_TO_CHAMPION = pointsBetween(LORD, CHAMPION);
 
-// Searchers type this as a question, and a result title is cut at about 60 characters, so the question comes first.
-const title = "How Many Hours to Lord or Champion? Marvel Rivals Calculator";
+// Many searchers type "marvel rivals lord calculator", so the title leads with that wording (a result title is cut at
+// about 60 characters). The description below still answers the "how many hours" questions. It was a question-first
+// title until Dec 16, 2026, when Search Console showed about a 1% click rate on the calculator searches.
+const title = "Marvel Rivals Lord & Champion Calculator: Hours Left";
 const description = `How many hours to Lord or Champion? About ${hours(TO_LORD)} to Lord and ${hours(TO_CHAMPION)} to Champion from level 1. Enter a hero's level for the points, hours and date left.`;
 
 export const metadata: Metadata = {

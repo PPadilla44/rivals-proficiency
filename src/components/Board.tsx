@@ -272,7 +272,8 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
 
   // Level changes are batched: at most one event a minute, plus one when the tab is hidden.
   // "heroes" is how many different heroes changed, "taps" every single change (a button tap counts as one).
-  const levelEdits = useRef({ count: 0, heroes: new Set<string>(), last: 0 });
+  // jumps: typed numbers or leaps of more than one level; held: press-and-hold runs. Both are counted for the digest.
+  const levelEdits = useRef({ count: 0, heroes: new Set<string>(), last: 0, jumps: 0, held: 0 });
   // The newly released hero (if any) is counted on its own: how many changes, and the level it ended on.
   const spotlightEdits = useRef({ taps: 0, level: 0, dirty: false });
   const flushLevelEvent = useCallback(() => {
@@ -284,8 +285,10 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
     }
     const e = levelEdits.current;
     if (!e.count) return;
-    track("level_set", { heroes: e.heroes.size, taps: e.count, mode });
+    track("level_set", { heroes: e.heroes.size, taps: e.count, mode, jumps: e.jumps, held: e.held });
     e.count = 0;
+    e.jumps = 0;
+    e.held = 0;
     e.heroes.clear();
     e.last = Date.now();
   }, [mode]);
@@ -304,6 +307,7 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
       if (localStorage.getItem(LS_TIP)) return;
       localStorage.setItem(LS_TIP, "1");
     } catch {}
+    track("level_tip");
     setToast({ text: "Tip: tap or click the number to type a level, or hold + to count up fast.", long: true });
   }, []);
 
@@ -404,6 +408,11 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
       const sameHold = held && holdRun.current.id === heroId && t - holdRun.current.at < 600;
       if (held) holdRun.current = { id: heroId, at: t };
       if (!sameHold) levelEdits.current.count += 1;
+      if (held && !sameHold) levelEdits.current.held += 1;
+      // One tap steps one level, so a bigger change without holding a button or an estimate is a typed number.
+      if (!held && !fromEstimate && Math.abs(v - (rowsRef.current.find((r) => r.id === heroId)?.effective ?? 1)) > 1) {
+        levelEdits.current.jumps += 1;
+      }
       levelEdits.current.heroes.add(heroId);
       if (SPOTLIGHT_HERO && heroId === SPOTLIGHT_HERO) {
         if (!sameHold) spotlightEdits.current.taps += 1;
@@ -745,7 +754,14 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
 
       {mode === "guest" && screenshotImport && !!signInSlot && !oneMessage ? (
         <div className="shot-bar">
-          <button type="button" className="btn" onClick={openSignIn}>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              track("import_gate", { from: "bar" });
+              openSignIn();
+            }}
+          >
             <CameraIcon />
             Import from screenshots
           </button>

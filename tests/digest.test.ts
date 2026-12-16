@@ -4,8 +4,8 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "@/db/schema";
 import type { AnyDb } from "@/server/board";
-import { SERVER_VISITOR, getGoalTest, getReferrers, getStats, recordEvent } from "@/server/events";
-import { buildDigest, getEngagement, getNewVisitorRetention, getSpotlight, goalLines, retentionLine, sendDailyDigest, shareLine, spotlightLines } from "@/server/digest";
+import { SERVER_VISITOR, getEntryTracking, getGoalTest, getReferrers, getStats, recordEvent } from "@/server/events";
+import { buildDigest, getEngagement, entryLines, getNewVisitorRetention, getSpotlight, goalLines, retentionLine, sendDailyDigest, shareLine, spotlightLines } from "@/server/digest";
 
 let db: AnyDb;
 beforeEach(async () => {
@@ -242,5 +242,49 @@ describe("weekly goal test", () => {
     expect(text).toContain("**Weekly goal test**");
     expect(text).toContain("Calculator: seen by 1 · pressed 1 (100%) · yes 0 · only if free 0 · no 0");
     expect((await getStats(db, 1, now)).goal.calc).toMatchObject({ seen: 1, pressed: 1 });
+  });
+});
+
+describe("import gate and level entry", () => {
+  const ev = (name: string, visitorId: string, props: Record<string, unknown>, h: number, userId?: string) =>
+    recordEvent(db, { name, visitorId, props: { ...props, device: "mobile" }, at: hoursAgo(h), ...(userId ? { userId } : {}) });
+
+  it("counts people, and who signed in after pressing Import", async () => {
+    // Three guests press Import (one twice). One of them is seen signed in afterwards; one was signed in only before.
+    await ev("import_gate", "entry-gate-a1", { from: "bar" }, 6);
+    await ev("import_gate", "entry-gate-a1", { from: "bar" }, 5);
+    await ev("import_gate", "entry-gate-b1", { from: "bar" }, 6);
+    await ev("import_gate", "entry-gate-c1", { from: "bar" }, 4);
+    await ev("identify", "entry-gate-a1", {}, 3, "u1");
+    await ev("level_set", "entry-gate-b1", { heroes: 1, taps: 1, mode: "user" }, 8, "u1");
+    // Level entry: one person saw the tip, one typed, one held, one only tapped (and a made-up zero is not a use).
+    await ev("level_tip", "entry-level-a1", {}, 3);
+    await ev("level_set", "entry-level-a1", { heroes: 2, taps: 4, mode: "guest", jumps: 1, held: 0 }, 3);
+    await ev("level_set", "entry-level-b1", { heroes: 1, taps: 2, mode: "guest", jumps: 0, held: 2 }, 3);
+    await ev("level_set", "entry-level-c1", { heroes: 1, taps: 5, mode: "guest", jumps: 0, held: 0 }, 3);
+    await ev("level_set", "entry-level-d1", { heroes: 1, taps: 1, mode: "guest" }, 3);
+    // Older than the window.
+    await ev("level_tip", "entry-level-e1", {}, 40);
+
+    expect(await getEntryTracking(db, hoursAgo(24), now)).toEqual({ gatePressed: 3, gateSignedIn: 1, tipShown: 1, typed: 1, held: 1 });
+  });
+
+  it("reads clearly, including before anyone has used it", () => {
+    expect(entryLines({ gatePressed: 0, gateSignedIn: 0, tipShown: 0, typed: 0, held: 0 })).toEqual([
+      "Import before sign-in: no guest has pressed it",
+      "Level entry: typed or jumped 0 · held a button 0 · saw the tip 0",
+    ]);
+    expect(entryLines({ gatePressed: 8, gateSignedIn: 2, tipShown: 5, typed: 3, held: 4 })).toEqual([
+      "Import before sign-in: guests pressed it 8 · signed in after 2 (25%)",
+      "Level entry: typed or jumped 3 · held a button 4 · saw the tip 5",
+    ]);
+  });
+
+  it("appears in the daily digest", async () => {
+    await seed();
+    await ev("import_gate", "entry-gate-z1", { from: "bar" }, 2);
+    const text = await buildDigest(db, { now, search: async () => [] });
+    expect(text).toContain("**Import gate and level entry** (in people)");
+    expect(text).toContain("Import before sign-in: guests pressed it 1 · signed in after 0 (0%)");
   });
 });

@@ -20,7 +20,7 @@ export default async function PrivacyPage() {
         <div>
           <h1 className="page-title">Privacy</h1>
           <p className="sub">
-            Updated December 13, 2026. Short version: only what the board
+            Updated December 16, 2026. Short version: only what the board
             needs, never sold.
           </p>
         </div>
@@ -100,7 +100,7 @@ export default async function PrivacyPage() {
           it is useful: a visit, whether a page stayed open for 20 seconds or was
           scrolled, changing levels (how many, and for the newest hero which hero and level, so I can see how new heroes are
           used), using the calculator, tapping the Ko-fi links, pressing the weekly goals line and answering its
-          one question, and opening, reading and saving a screenshot import. When I am testing two versions of a page, it also records which one you were shown. Each notes
+          one question, pressing Import before signing in, whether you typed a level or held a button to change it, whether you saw the level tip, and opening, reading and saving a screenshot import. When I am testing two versions of a page, it also records which one you were shown. Each notes
           whether you are on a phone or a computer and which site you arrived from
           (the site name only), and is tied to a random id
           stored in your browser, not a cookie, plus your account if you are

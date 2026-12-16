@@ -3,7 +3,7 @@ import { events } from "@/db/schema";
 import type { AnyDb } from "./board";
 
 /** Events the site records. Anything else is dropped. */
-export const EVENT_NAMES = ["visit", "level_set", "import_open", "import_read", "import_save", "sign_in", "identify", "ab", "example_start", "calc", "share", "engaged", "problem", "alert_sent", "digest_sent", "indexnow", "feedback_open", "import_check", "kofi_click", "board_view", "board_cta", "board_link", "exact_prompt", "exact_set", "exact_skip", "sign_in_start", "spotlight_set"] as const;
+export const EVENT_NAMES = ["visit", "level_set", "import_open", "import_read", "import_save", "sign_in", "identify", "ab", "example_start", "calc", "share", "engaged", "problem", "alert_sent", "digest_sent", "indexnow", "feedback_open", "import_check", "kofi_click", "board_view", "board_cta", "board_link", "exact_prompt", "exact_set", "exact_skip", "sign_in_start", "spotlight_set", "import_gate", "level_tip"] as const;
 export type EventName = (typeof EVENT_NAMES)[number];
 
 export type EventProps = Record<string, string | number | boolean | null>;
@@ -165,6 +165,47 @@ export async function getGoalTest(db: AnyDb, since: Date, until: Date): Promise<
     else if (r.action === "goal_answer" && (r.answer === "yes" || r.answer === "free" || r.answer === "no")) c[r.answer] += people;
   }
   return out;
+}
+
+/** Guests who pressed Import and level-entry shortcuts, in people. Not shown anywhere else; read by the digest. */
+export type EntryTracking = {
+  /** Guests who pressed "Import from screenshots" (which sends them to sign in). */
+  gatePressed: number;
+  /** Of those, how many had an event as a signed-in visitor at or after the press, in the same window. Rough. */
+  gateSignedIn: number;
+  /** Saw the one-time tip about typing a level or holding a button. */
+  tipShown: number;
+  /** Typed a level or jumped by more than one without holding a button. */
+  typed: number;
+  /** Held a button to count up. */
+  held: number;
+};
+
+export async function getEntryTracking(db: AnyDb, since: Date, until: Date): Promise<EntryTracking> {
+  const rows = await db.execute(sql`
+    with w as (
+      select * from ${events}
+      where ${events.createdAt} >= ${since.toISOString()}::timestamptz and ${events.createdAt} <= ${until.toISOString()}::timestamptz
+        and ${events.visitorId} <> ${SERVER_VISITOR}
+    )
+    select
+      (select count(distinct visitor_id) from w where name = 'import_gate') as gate_pressed,
+      (select count(distinct g.visitor_id) from w g where g.name = 'import_gate' and exists (
+        select 1 from w s where s.visitor_id = g.visitor_id and s.user_id is not null and s.created_at >= g.created_at
+      )) as gate_signed_in,
+      (select count(distinct visitor_id) from w where name = 'level_tip') as tip_shown,
+      (select count(distinct visitor_id) from w where name = 'level_set' and coalesce((props->>'jumps')::int, 0) > 0) as typed,
+      (select count(distinct visitor_id) from w where name = 'level_set' and coalesce((props->>'held')::int, 0) > 0) as held
+  `);
+  const list = (rows as unknown as { rows?: Record<string, unknown>[] }).rows ?? (rows as unknown as Record<string, unknown>[]);
+  const r = list[0] ?? {};
+  return {
+    gatePressed: n(r.gate_pressed),
+    gateSignedIn: n(r.gate_signed_in),
+    tipShown: n(r.tip_shown),
+    typed: n(r.typed),
+    held: n(r.held),
+  };
 }
 
 /** Counts for the last `days` days (UTC). */

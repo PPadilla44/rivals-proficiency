@@ -8,8 +8,8 @@ export const FEEDBACK_URL = "https://github.com/PPadilla44/rivals-proficiency/is
  * checked against the game. Bump both when you re-check after a patch: the
  * date shows on the guides, in structured data and in the sitemap.
  */
-export const DATA_CHECKED = "2026-11-13";
-export const DATA_SEASON = "Season 11";
+export const DATA_CHECKED = "2026-12-16";
+export const DATA_SEASON = "Season 11.5";
 
 /**
  * A newly released hero whose level changes are counted separately (the "spotlight_set" event) and get
@@ -25,7 +25,7 @@ export const SPOTLIGHT_HERO: string | null = "dracula";
  */
 export const EXAMPLE_BOARD_MODE: ExampleMode = "on";
 
-/** "Nov 13, 2026" */
+/** "Dec 16, 2026" */
 export const DATA_CHECKED_TEXT = new Date(`${DATA_CHECKED}T12:00:00Z`).toLocaleDateString("en-US", {
   month: "short",
   day: "numeric",

@@ -6,7 +6,7 @@ Every Marvel Rivals hero's proficiency level on one screen. See who is closest t
 
 ## Features
 
-- **All 54 heroes** (through Gorr the God Butcher, Season 10) with rank badges, progress to the next milestone, and levels to go
+- **All 56 heroes** (through Dracula, Season 11.5) with rank badges, progress to the next milestone, and levels to go
 - **Search, sort and filter**: by role, by rank, by goal (near Lord, near Champion, untouched), sorted by level, closest to Lord or Champion, name, role or release order
 - **Guest mode**: works without an account, saving levels in the browser. Sign in later and import them
 - **Sign in** with Discord or Google to keep your board on every device

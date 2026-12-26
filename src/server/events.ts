@@ -3,7 +3,7 @@ import { events } from "@/db/schema";
 import type { AnyDb } from "./board";
 
 /** Events the site records. Anything else is dropped. */
-export const EVENT_NAMES = ["visit", "level_set", "import_open", "import_read", "import_save", "sign_in", "identify", "ab", "example_start", "calc", "share", "engaged", "problem", "alert_sent", "digest_sent", "indexnow", "feedback_open", "import_check", "kofi_click", "board_view", "board_cta", "board_link", "exact_prompt", "exact_set", "exact_skip", "sign_in_start", "spotlight_set", "import_gate", "level_tip"] as const;
+export const EVENT_NAMES = ["visit", "level_set", "import_open", "import_read", "import_save", "sign_in", "identify", "ab", "example_start", "calc", "share", "engaged", "problem", "alert_sent", "digest_sent", "indexnow", "feedback_open", "import_check", "kofi_click", "board_view", "board_cta", "board_link", "exact_prompt", "exact_set", "exact_skip", "sign_in_start", "spotlight_set", "import_gate", "level_tip", "mark_set"] as const;
 export type EventName = (typeof EVENT_NAMES)[number];
 
 export type EventProps = Record<string, string | number | boolean | null>;
@@ -206,6 +206,26 @@ export async function getEntryTracking(db: AnyDb, since: Date, until: Date): Pro
     typed: n(r.typed),
     held: n(r.held),
   };
+}
+
+/** People who used the focus and skip marks, in people. */
+export type MarkUsage = { people: number; focus: number; skip: number; cleared: number };
+
+export async function getMarkUsage(db: AnyDb, since: Date, until: Date): Promise<MarkUsage> {
+  const rows = await db.execute(sql`
+    select
+      count(distinct ${events.visitorId}) as people,
+      count(distinct ${events.visitorId}) filter (where ${events.props}->>'mark' = 'focus') as focus,
+      count(distinct ${events.visitorId}) filter (where ${events.props}->>'mark' = 'skip') as skip,
+      count(distinct ${events.visitorId}) filter (where ${events.props}->>'mark' = 'clear') as cleared
+    from ${events}
+    where ${events.name} = 'mark_set'
+      and ${events.visitorId} <> ${SERVER_VISITOR}
+      and ${events.createdAt} >= ${since.toISOString()}::timestamptz and ${events.createdAt} <= ${until.toISOString()}::timestamptz
+  `);
+  const list = (rows as unknown as { rows?: Record<string, unknown>[] }).rows ?? (rows as unknown as Record<string, unknown>[]);
+  const r = list[0] ?? {};
+  return { people: n(r.people), focus: n(r.focus), skip: n(r.skip), cleared: n(r.cleared) };
 }
 
 /** Counts for the last `days` days (UTC). */

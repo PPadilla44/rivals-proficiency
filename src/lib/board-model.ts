@@ -1,4 +1,5 @@
 import { HEROES, type Hero } from "./heroes";
+import type { Mark, Marks } from "./marks";
 import {
   CHAMPION,
   DEFAULT_POINTS_PER_HOUR,
@@ -27,12 +28,14 @@ export type HeroRow = Hero & {
   effective: number;
   /** Hours of play to the next milestone for heroes the player has set: their learned rate when linked, else the default. */
   hoursToNext: number | null;
+  /** The player's private mark: working on this hero ("focus") or decided against it ("skip"). Null on public boards. */
+  mark: Mark | null;
 };
 
 export function buildRows(
   levels: Record<string, LevelEntry>,
   playtime: Record<string, number>,
-  opts: { linked: boolean; pointsPerHour: number | null },
+  opts: { linked: boolean; pointsPerHour: number | null; marks?: Marks },
 ): HeroRow[] {
   const rate = opts.pointsPerHour ?? DEFAULT_POINTS_PER_HOUR;
   return HEROES.map((h) => {
@@ -49,12 +52,14 @@ export function buildRows(
       entry && effective < MAX_LEVEL
         ? hoursToLevel(estimate ?? { level: effective, fraction: 0 }, m.to, rate)
         : null;
-    return { ...h, level, touched: !!entry, approx: !!entry?.approx, estimate, effective, hoursToNext };
+    return { ...h, level, touched: !!entry, approx: !!entry?.approx, estimate, effective, hoursToNext, mark: opts.marks?.[h.id] ?? null };
   });
 }
 
 export const GOALS = {
   all: { label: "Any level", test: () => true },
+  focus: { label: "Focus", test: (_l: number, mark?: Mark | null) => mark === "focus" },
+  skip: { label: "Skipped", test: (_l: number, mark?: Mark | null) => mark === "skip" },
   nearLord: { label: "Near Lord (15 to 19)", test: (l: number) => l >= 15 && l < LORD },
   lord: { label: "Lord or higher", test: (l: number) => l >= LORD },
   nearChamp: { label: "Near Champion (40 to 49)", test: (l: number) => l >= 40 && l < CHAMPION },
@@ -73,6 +78,32 @@ export const SORTS = {
   release: "Release order",
 } as const;
 export type Sort = keyof typeof SORTS;
+
+export type Answer = {
+  /** The hero the top card shows, or null when there is nothing to show yet. */
+  hero: HeroRow | null;
+  /** Lord, or Champion once every hero in the running has reached Lord. */
+  target: number;
+  /** The hero comes from the player's focus marks. */
+  focused: boolean;
+};
+
+const byClosest = (a: HeroRow, b: HeroRow) => b.effective - a.effective || (a.hoursToNext ?? 0) - (b.hoursToNext ?? 0);
+
+/**
+ * Which hero the top card shows. Skipped heroes are never picked. While any focused hero is below Lord, the card
+ * shows the closest of those, since that is the hero the player said they are working on. Otherwise it is the
+ * closest started hero to Lord, or to Champion once every started hero has reached Lord.
+ */
+export function pickAnswer(rows: HeroRow[]): Answer {
+  const open = rows.filter((r) => r.mark !== "skip");
+  const focus = open.filter((r) => r.mark === "focus" && r.effective < LORD).sort(byClosest);
+  if (focus.length) return { hero: focus[0], target: LORD, focused: true };
+  const started = open.filter((r) => r.effective > 1);
+  const toLord = started.filter((r) => r.effective < LORD).sort(byClosest);
+  const toChamp = started.filter((r) => r.effective >= LORD && r.effective < CHAMPION).sort(byClosest);
+  return { hero: toLord[0] ?? toChamp[0] ?? null, target: toLord.length ? LORD : CHAMPION, focused: false };
+}
 
 export type Contenders = {
   /** What the answer card is chasing: Lord, or Champion once every started hero has reached Lord. */
@@ -100,7 +131,7 @@ export function exactChoices(row: HeroRow, target: number): number[] {
  * heroes with a playtime estimate, heroes at or above the target and heroes at level 1 are left out.
  */
 export function closestContenders(rows: HeroRow[], max = 5): Contenders | null {
-  const started = rows.filter((r) => r.effective > 1);
+  const started = rows.filter((r) => r.effective > 1 && r.mark !== "skip");
   const belowLord = started.filter((r) => r.effective < LORD);
   const target = belowLord.length ? LORD : CHAMPION;
   const group = belowLord.length ? belowLord : started.filter((r) => r.effective >= LORD && r.effective < CHAMPION);

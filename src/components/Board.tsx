@@ -3,7 +3,9 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   importLevelsAction,
+  importMarksAction,
   linkPlayerAction,
+  setMarkAction,
   saveLevelsAction,
   syncAction,
   unlinkPlayerAction,
@@ -12,11 +14,12 @@ import {
 import type { BoardData } from "@/server/board";
 import { buildRows, GOALS, SORTS, type Goal, type HeroRow, type Sort } from "@/lib/board-model";
 import { CALC_NOTICE_KEY, GUEST_LEVELS_KEY, parseCalcNotice } from "@/lib/guest-board";
+import { GUEST_MARKS_KEY, parseGuestMarks, serializeGuestMarks, toggleMark, type Mark, type Marks } from "@/lib/marks";
 import { HEROES, ROLE_SORT, type Role } from "@/lib/heroes";
 import { CHAMPION, LORD, RANKS, clampLevel, tierOf } from "@/lib/proficiency";
 import AnswerCard from "./AnswerCard";
 import ExactLevels from "./ExactLevels";
-import { CameraIcon } from "./bits";
+import { CameraIcon, type MarkHandler } from "./bits";
 import { GoalDoor } from "./GoalDoor";
 import { HeroCard, HeroLine } from "./HeroViews";
 import { Account } from "./Account";
@@ -62,7 +65,7 @@ type Props = {
 
 type View = "cards" | "list";
 
-const EMPTY: BoardData = { levels: {}, playtime: {}, link: null };
+const EMPTY: BoardData = { levels: {}, playtime: {}, marks: {}, link: null };
 
 function readLocal(): Record<string, number> {
   try {
@@ -111,6 +114,9 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
   }, [mode]);
   const [busy, setBusy] = useState(false);
   const [guestLevels, setGuestLevels] = useState<Record<string, number>>({});
+  // Private focus and skip marks. A guest's live in this browser; a signed-in player's are saved to the account.
+  const [marks, setMarks] = useState<Marks>(initial?.marks ?? {});
+  const marksRef = useRef<Marks>(initial?.marks ?? {});
   const [loadVersion, setLoadVersion] = useState(0);
   const [guestCardHidden, setGuestCardHidden] = useState(false);
   // After an import is saved: ask if it read the heroes right. "right" shows a thank-you with the Ko-fi link.
@@ -159,9 +165,16 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
     setGuestLevels(local);
     if (mode === "guest") setEmptyAtLoad(Object.keys(local).length === 0);
     if (mode === "guest") {
+      let saved: Marks = {};
+      try {
+        saved = parseGuestMarks(localStorage.getItem(GUEST_MARKS_KEY));
+      } catch {}
+      marksRef.current = saved;
+      setMarks(saved);
       setBoard({
         levels: Object.fromEntries(Object.entries(local).map(([id, level]) => [id, { level, baselinePlaytimeSec: null }])),
         playtime: {},
+        marks: {},
         link: null,
       });
       setLoadVersion((v) => v + 1);
@@ -467,6 +480,56 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
     }
   };
 
+  // Tap a mark to set it, tap the same one again to clear it. Shown at once; a signed-in save that fails puts it back.
+  const changeMark = useCallback<MarkHandler>(
+    (heroId, tapped, from) => {
+      const before = marksRef.current;
+      const next = toggleMark(before[heroId], tapped);
+      const after: Marks = { ...before };
+      if (next) after[heroId] = next;
+      else delete after[heroId];
+      marksRef.current = after;
+      setMarks(after);
+      track("mark_set", { mark: next ?? "clear", from });
+      if (mode === "guest") {
+        try {
+          localStorage.setItem(GUEST_MARKS_KEY, serializeGuestMarks(after));
+        } catch {}
+        return;
+      }
+      void setMarkAction(heroId, next).then((res) => {
+        if (res.ok) return;
+        const restored: Marks = { ...marksRef.current };
+        const prev: Mark | undefined = before[heroId];
+        if (prev) restored[heroId] = prev;
+        else delete restored[heroId];
+        marksRef.current = restored;
+        setMarks(restored);
+        setToast({ text: res.error, error: true });
+      });
+    },
+    [mode],
+  );
+
+  // Marks set before signing in come along to the account, and never replace one already saved there.
+  useEffect(() => {
+    if (mode !== "user") return;
+    let saved: Marks = {};
+    try {
+      saved = parseGuestMarks(localStorage.getItem(GUEST_MARKS_KEY));
+    } catch {}
+    if (!Object.keys(saved).length) return;
+    void importMarksAction(saved).then((res) => {
+      if (!res.ok) return;
+      const merged: Marks = { ...saved, ...marksRef.current };
+      marksRef.current = merged;
+      setMarks(merged);
+      try {
+        localStorage.removeItem(GUEST_MARKS_KEY);
+      } catch {}
+    });
+  }, [mode]);
+
   const shownBoard = example ? EXAMPLE_BOARD : board;
   const activeFilters = (role !== "all" ? 1 : 0) + (goal !== "all" ? 1 : 0) + (rank !== null ? 1 : 0);
   const rows = useMemo(
@@ -474,8 +537,9 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
       buildRows(shownBoard.levels, shownBoard.playtime, {
         linked: syncEnabled && !!shownBoard.link,
         pointsPerHour: shownBoard.link?.pointsPerHour ?? null,
+        marks: example ? undefined : marks,
       }),
-    [shownBoard, syncEnabled],
+    [shownBoard, syncEnabled, marks, example],
   );
   useEffect(() => {
     rowsRef.current = rows;
@@ -571,7 +635,7 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
       if (needle && !r.name.toLowerCase().includes(needle) && !(r.aliases ?? []).some((a) => a.toLowerCase().includes(needle))) return false;
       if (role !== "all" && r.role !== role) return false;
       if (rank !== null && tierOf(r.effective) !== rank) return false;
-      return GOALS[goal].test(r.effective);
+      return GOALS[goal].test(r.effective, r.mark);
     });
     return list.sort(sorter(sort));
   }, [rows, q, role, rank, goal, sort]);
@@ -959,7 +1023,7 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
       {view === "cards" ? (
         <section className="grid" aria-label="Heroes">
           {shown.length ? (
-            shown.map((r) => <HeroCard key={r.id} row={r} portrait={portraits[r.id]} onLevel={setLevel} />)
+            shown.map((r) => <HeroCard key={r.id} row={r} portrait={portraits[r.id]} onLevel={setLevel} onMark={example ? undefined : changeMark} />)
           ) : (
             <div className="noresults">No heroes match these filters.</div>
           )}
@@ -981,7 +1045,7 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
             </button>
           </div>
           {shown.length ? (
-            shown.map((r) => <HeroLine key={r.id} row={r} portrait={portraits[r.id]} onLevel={setLevel} />)
+            shown.map((r) => <HeroLine key={r.id} row={r} portrait={portraits[r.id]} onLevel={setLevel} onMark={example ? undefined : changeMark} />)
           ) : (
             <div className="noresults">No heroes match these filters.</div>
           )}

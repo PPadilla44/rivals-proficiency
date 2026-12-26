@@ -323,6 +323,16 @@ html[data-saved-board] .start-here, html[data-saved-board] .shot-start.guest, ht
 .rank { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 500; color: var(--ink-2); }
 .rank.lord { color: var(--gold-ink); }
 .rank.champ { color: var(--champ-ink); font-weight: 600; }
+/* Focus and skip marks: two small round buttons per hero. A skipped hero is dimmed but stays in the list. */
+.mark-btns { display: inline-flex; gap: 6px; flex: none; margin-left: auto; }
+.card-art .mark-btns { position: absolute; z-index: 3; top: 8px; right: 8px; margin-left: 0; }
+.mark-btn { width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 1px solid var(--line-2); background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--ink-3); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.mark-btn:hover { color: var(--ink); border-color: var(--ink-3); }
+.mark-btn:focus-visible { outline: 2px solid var(--focus); }
+.mark-btn.focus[aria-pressed="true"] { background: var(--gold); border-color: var(--gold); color: #3a2800; }
+.mark-btn.skip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--panel); }
+.marked-skip .name .thumb, .marked-skip .name-text, .marked-skip .lvl, .marked-skip .prog, .marked-skip .rank, .card.marked-skip .card-art .portrait, .card.marked-skip .card-body { opacity: 0.55; }
+.marked-skip:hover .name .thumb, .marked-skip:hover .name-text, .marked-skip:hover .lvl, .marked-skip:hover .prog, .marked-skip:hover .rank, .card.marked-skip:hover .card-art .portrait, .card.marked-skip:hover .card-body { opacity: 1; }
 .noresults { padding: 32px 16px; text-align: center; color: var(--ink-3); grid-column: 1 / -1; }
 
 @media (max-width: 780px) {

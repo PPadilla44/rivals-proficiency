@@ -38,5 +38,6 @@ export const EXAMPLE_LEVELS: Record<string, number> = Object.fromEntries(
 export const EXAMPLE_BOARD: BoardData = {
   levels: Object.fromEntries(Object.entries(EXAMPLE_LEVELS).map(([id, level]) => [id, { level, baselinePlaytimeSec: null }])),
   playtime: {},
+  marks: {},
   link: null,
 };

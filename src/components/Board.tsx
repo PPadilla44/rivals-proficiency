@@ -17,7 +17,6 @@ import { CHAMPION, LORD, RANKS, clampLevel, tierOf } from "@/lib/proficiency";
 import AnswerCard from "./AnswerCard";
 import ExactLevels from "./ExactLevels";
 import { CameraIcon } from "./bits";
-import { GoalDoor } from "./GoalDoor";
 import { HeroCard, HeroLine } from "./HeroViews";
 import { Account } from "./Account";
 import { LS_CARD, ScreenshotImport } from "./ScreenshotImport";
@@ -887,7 +886,6 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
 
       <div className="board-layout">
       <div className="board-main">
-      {!example ? <GoalDoor from="board" /> : null}
       <section className="controls" aria-label="Search and sort">
         <div className="row1">
           <div className="search">

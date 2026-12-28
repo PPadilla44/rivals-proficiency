@@ -5,7 +5,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "@/db/schema";
 import type { AnyDb } from "@/server/board";
 import { SERVER_VISITOR, recordEvent } from "@/server/events";
-import { getSignInAttempts, recordSignInStart, signInApp } from "@/server/signin-attempts";
+import { getSignInAttempts, hasSignInCookie, recordSignInFail, recordSignInStart, signInApp, signInDevice } from "@/server/signin-attempts";
 import { getDashboard } from "@/server/dashboard";
 
 let db: AnyDb;
@@ -80,5 +80,37 @@ describe("sign-in attempts report", () => {
     expect(await getSignInAttempts(db, "7", now)).toMatchObject({ attempts: { total: 0 }, inAppShare: null, notCompletedShare: null, days: [] });
     await ev("sign_in_start", "2026-11-19T20:00:00Z", { props: { provider: "google", app: "browser" } });
     expect((await getDashboard(db, "7", now)).now.visitors).toBe(0);
+  });
+});
+
+describe("failed sign-in context", () => {
+  it("labels phone or computer and checks cookie names only", () => {
+    expect(signInDevice("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148")).toBe("phone");
+    expect(signInDevice("Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/130 Mobile Safari/537.36")).toBe("phone");
+    expect(signInDevice("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130 Safari/537.36")).toBe("computer");
+    expect(signInDevice(null)).toBe("computer");
+    expect(hasSignInCookie(["__Secure-authjs.pkce.code_verifier", "other"])).toBe(true);
+    expect(hasSignInCookie(["authjs.state"])).toBe(true);
+    expect(hasSignInCookie(["authjs.session-token", "foo"])).toBe(false);
+    expect(hasSignInCookie([])).toBe(false);
+  });
+
+  it("records labels only and reports them by app, device, provider and cookie", async () => {
+    const ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Instagram 350.0";
+    await recordSignInFail(db, { provider: "google", type: "CallbackRouteError" }, { userAgent: ua, cookieNames: ["authjs.session-token"] });
+    await recordSignInFail(db, { provider: "google", type: "InvalidCheck" }, { userAgent: "Mozilla/5.0 (Windows NT 10.0) Chrome/130", cookieNames: ["authjs.state"] });
+    await recordSignInFail(db, { provider: null, type: "Weird Type!" }, null);
+    const rows = await db.select().from(schema.events);
+    const text = JSON.stringify(rows.map((r) => r.props));
+    expect(text).not.toContain("Instagram 350");
+    expect(text).not.toContain("authjs");
+    const r = await getSignInAttempts(db, "7", new Date());
+    expect(r.failureContext).toEqual({
+      total: 3,
+      byApp: { instagram: 1, browser: 1, unknown: 1 },
+      byDevice: { phone: 1, computer: 1, unknown: 1 },
+      byProvider: { google: 2, unknown: 1 },
+      cookie: { no: 1, yes: 1, unknown: 1 },
+    });
   });
 });

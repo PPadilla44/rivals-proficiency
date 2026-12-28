@@ -3,6 +3,7 @@ import { getDb } from "@/db";
 import { events } from "@/db/schema";
 import type { AnyDb } from "./board";
 import { reportProblem } from "./alerts";
+import { recordSignInFail, type SignInFailContext } from "./signin-attempts";
 
 /** Errors Next.js throws on purpose for redirects, 404s and rendering modes. Not problems. */
 const CONTROL_FLOW = /^(NEXT_REDIRECT|NEXT_HTTP_ERROR_FALLBACK|NEXT_NOT_FOUND|DYNAMIC_SERVER_USAGE|BAILOUT_TO_CLIENT_SIDE_RENDERING)/;
@@ -138,12 +139,13 @@ export function alertAfter(type: string): number {
 }
 
 /** Auth.js logger.error: keep the console output for Vercel logs, and alert on real failures. */
-export async function reportAuthError(error: Error): Promise<void> {
+export async function reportAuthError(error: Error, ctx: SignInFailContext | null = null): Promise<void> {
   const type = (error as Error & { type?: string }).type ?? error.name;
   const info = authErrorInfo(error, type === "OAuthCallbackError" ? takeProviderAnswer() : null);
   console.error(`[auth][error] ${info?.type ?? error.name}: ${info?.message ?? error.message}`);
   if (!info || !process.env.DATABASE_URL) return;
   const who = info.provider ?? "sign-in";
+  await recordSignInFail(getDb(), info, ctx);
   await reportProblem(getDb(), "sign_in_error", `${who}, ${info.type}: ${info.message}`, {
     group: `${who}:${info.type}`,
     minInHour: alertAfter(info.type),

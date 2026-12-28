@@ -79,6 +79,18 @@ export const SORTS = {
 } as const;
 export type Sort = keyof typeof SORTS;
 
+/**
+ * Focused heroes first, skipped heroes last, everything else in between. The order the player picked with Sort is
+ * kept inside each group, so this only lifts and drops the marked heroes.
+ */
+export function pinOrder(rows: HeroRow[]): HeroRow[] {
+  const rank = (r: HeroRow) => (r.mark === "focus" ? 0 : r.mark === "skip" ? 2 : 1);
+  return rows
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i)
+    .map((x) => x.r);
+}
+
 export type Answer = {
   /** The hero the top card shows, or null when there is nothing to show yet. */
   hero: HeroRow | null;

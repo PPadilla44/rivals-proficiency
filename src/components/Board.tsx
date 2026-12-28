@@ -12,7 +12,7 @@ import {
   type ActionResult,
 } from "@/app/actions";
 import type { BoardData } from "@/server/board";
-import { buildRows, GOALS, SORTS, type Goal, type HeroRow, type Sort } from "@/lib/board-model";
+import { buildRows, GOALS, pinOrder, SORTS, type Goal, type HeroRow, type Sort } from "@/lib/board-model";
 import { CALC_NOTICE_KEY, GUEST_LEVELS_KEY, parseCalcNotice } from "@/lib/guest-board";
 import { GUEST_MARKS_KEY, parseGuestMarks, serializeGuestMarks, toggleMark, type Mark, type Marks } from "@/lib/marks";
 import { HEROES, ROLE_SORT, type Role } from "@/lib/heroes";
@@ -636,12 +636,13 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
       if (rank !== null && tierOf(r.effective) !== rank) return false;
       return GOALS[goal].test(r.effective, r.mark);
     });
-    return list.sort(sorter(sort));
+    return pinOrder(list.sort(sorter(sort)));
   }, [rows, q, role, rank, goal, sort]);
 
   // Rows keep their position while you edit; re-sort only when the view or
   // the data source changes (filters, sort, a sync, a page load).
-  const viewKey = `${q}|${role}|${rank}|${goal}|${sort}|${mode}|${loadVersion}|${example}`;
+  const marksKey = Object.entries(marks).sort().join(",");
+  const viewKey = `${q}|${role}|${rank}|${goal}|${sort}|${mode}|${loadVersion}|${example}|${marksKey}`;
   const [frozen, setFrozen] = useState<{ key: string; order: string[] }>({ key: "", order: [] });
   if (frozen.key !== viewKey) setFrozen({ key: viewKey, order: visible.map((r) => r.id) });
   const byId = new Map(visible.map((r) => [r.id, r]));

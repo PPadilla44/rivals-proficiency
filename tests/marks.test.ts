@@ -5,7 +5,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { deleteAccount, getBoard, importMarks, setMark, type AnyDb } from "@/server/board";
-import { GOALS, buildRows, closestContenders, pickAnswer } from "@/lib/board-model";
+import { GOALS, buildRows, closestContenders, pickAnswer, pinOrder } from "@/lib/board-model";
 import { cleanMarks, parseGuestMarks, serializeGuestMarks, toggleMark } from "@/lib/marks";
 import { getMarkUsage, recordEvent } from "@/server/events";
 import { markLines } from "@/server/digest";
@@ -123,6 +123,24 @@ describe("focus and skip filters", () => {
   it("leave public boards without marks", () => {
     const rows = buildRows({ thor: { level: 5, baselinePlaytimeSec: null } }, {}, noPlaytime);
     expect(rows.every((r) => r.mark === null)).toBe(true);
+  });
+});
+
+describe("list order with marks", () => {
+  it("lifts focused heroes to the top and drops skipped ones to the bottom, keeping the sort inside each group", () => {
+    const rows = rowsFor({ thor: 3, hulk: 30, loki: 10, hawkeye: 20, storm: 1 }, { storm: "focus", thor: "focus", hulk: "skip" });
+    const sorted = [...rows].sort((a, b) => b.effective - a.effective);
+    const ids = pinOrder(sorted).map((r) => r.id);
+    const last = ids.length - 1;
+    expect(ids.slice(0, 2)).toEqual(["thor", "storm"]);
+    expect(ids[last]).toBe("hulk");
+    const middle = ids.filter((id) => !["thor", "storm", "hulk"].includes(id));
+    expect(middle).toEqual(sorted.map((r) => r.id).filter((id) => middle.includes(id)));
+  });
+
+  it("changes nothing when no hero is marked", () => {
+    const rows = rowsFor({ thor: 3, hulk: 30, loki: 10 });
+    expect(pinOrder(rows).map((r) => r.id)).toEqual(rows.map((r) => r.id));
   });
 });
 

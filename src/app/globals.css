@@ -343,6 +343,10 @@ html[data-saved-board] .start-here, html[data-saved-board] .shot-start.guest, ht
   .hero .rank { grid-area: rank; font-size: 13px; }
   .hero .lvl, .hero .lvl-static { grid-area: lvl; }
   .hero .prog { grid-area: prog; }
+  /* Marks stack at the right edge so the name keeps its width, and names wrap between words. */
+  .hero .name { gap: 10px; }
+  .hero .name .mark-btns { flex-direction: column; gap: 6px; }
+  .hero .name-text { overflow-wrap: break-word; word-break: normal; }
   .hero .lvl button { width: 44px; height: 44px; }
   .hero .lvl input { height: 44px; width: 46px; font-size: 16px; }
   .count { margin-left: 0; }

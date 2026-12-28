@@ -4,7 +4,7 @@ import { memo } from "react";
 import type { HeroRow } from "@/lib/board-model";
 import { ROLE_LABEL } from "@/lib/heroes";
 import { MAX_LEVEL, RANKS, formatHours, nextMilestone, tierOf } from "@/lib/proficiency";
-import { LevelStepper, Portrait, RankBadge, portraitTier, tierColor } from "./bits";
+import { LevelStepper, MarkButtons, Portrait, RankBadge, portraitTier, tierColor, type MarkHandler } from "./bits";
 
 export type LevelHandler = (heroId: string, level: number, fromEstimate?: boolean, held?: boolean) => void;
 
@@ -74,16 +74,17 @@ function RankOnly({ row }: { row: HeroRow }) {
   );
 }
 
-type Props = { row: HeroRow; portrait?: string; onLevel: LevelHandler };
+type Props = { row: HeroRow; portrait?: string; onLevel: LevelHandler; onMark?: MarkHandler; onMarkMenu?: (heroId: string) => void };
 
 /** Card: portrait up top (gold for Lord and up, animated for Champion), rank, big level, progress. */
-export const HeroCard = memo(function HeroCard({ row, portrait, onLevel }: Props) {
+export const HeroCard = memo(function HeroCard({ row, portrait, onLevel, onMark }: Props) {
   const t = tierOf(row.effective);
   return (
-    <article className={`card role-${row.role}${t >= 10 ? " champ" : t >= 4 ? " lord" : ""}`} aria-label={row.name}>
+    <article className={`card role-${row.role}${t >= 10 ? " champ" : t >= 4 ? " lord" : ""}${row.mark ? ` marked-${row.mark}` : ""}`} aria-label={row.name}>
       <div className="card-art">
         <Portrait heroId={row.id} name={row.name} role={row.role} tier={portraitTier(t)} fallbackSrc={portrait} />
         <span className={`role-tag role-${row.role}`}>{ROLE_LABEL[row.role]}</span>
+        {onMark ? <MarkButtons id={row.id} name={row.name} mark={row.mark} from="card" onMark={onMark} /> : null}
         <span className="rank-sticker">
           <RankBadge tier={t} size={24} />
           {RANKS[t]}
@@ -101,18 +102,29 @@ export const HeroCard = memo(function HeroCard({ row, portrait, onLevel }: Props
 });
 
 /** Compact row for fast editing. */
-export const HeroLine = memo(function HeroLine({ row, portrait, onLevel }: Props) {
+export const HeroLine = memo(function HeroLine({ row, portrait, onLevel, onMark, onMarkMenu }: Props) {
   const t = tierOf(row.effective);
   return (
-    <div className="hero">
+    <div className={`hero${row.mark ? ` marked-${row.mark}` : ""}`}>
       <div className="name">
-        <Portrait heroId={row.id} name={row.name} role={row.role} tier={portraitTier(t)} fallbackSrc={portrait} variant="thumb" />
+        {onMarkMenu ? (
+          <button type="button" className="thumb-btn" aria-label={`Focus or skip ${row.name}`} onClick={() => onMarkMenu(row.id)}>
+            <Portrait heroId={row.id} name={row.name} role={row.role} tier={portraitTier(t)} fallbackSrc={portrait} variant="thumb" />
+          </button>
+        ) : (
+          <Portrait heroId={row.id} name={row.name} role={row.role} tier={portraitTier(t)} fallbackSrc={portrait} variant="thumb" />
+        )}
         <span className="name-text">
-          <span>{row.name}</span>
+          <span>
+            {row.name}
+            {row.mark === "focus" ? <span className="mark-flag focus" role="img" aria-label="Focus">★</span> : null}
+            {row.mark === "skip" ? <span className="mark-flag skip">Skipped</span> : null}
+          </span>
           <span className={`role role-${row.role}`}>{ROLE_LABEL[row.role]}</span>
           <RankOnly row={row} />
           <Estimate row={row} onLevel={onLevel} />
         </span>
+        {onMark ? <MarkButtons id={row.id} name={row.name} mark={row.mark} from="list" onMark={onMark} /> : null}
       </div>
       <div className={`rank${t >= 10 ? " champ" : t >= 4 ? " lord" : ""}`}>
         <RankBadge tier={t} size={28} />

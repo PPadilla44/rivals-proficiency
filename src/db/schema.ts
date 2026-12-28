@@ -98,6 +98,23 @@ export const heroLevels = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.heroId] })],
 );
 
+/**
+ * A player's private mark on a hero: "focus" (working on it) or "skip" (decided against it). One mark per hero.
+ * Never shown on a public board link or the share image.
+ */
+export const heroMarks = pgTable(
+  "hero_mark",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    heroId: text("hero_id").notNull(),
+    mark: text("mark").notNull(),
+    setAt: timestamp("set_at", { mode: "date", withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.heroId] })],
+);
+
 /** Latest lifetime playtime per hero from the stats API. */
 export const heroPlaytime = pgTable(
   "hero_playtime",

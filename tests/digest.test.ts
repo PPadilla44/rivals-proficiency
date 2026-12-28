@@ -237,7 +237,7 @@ describe("import gate and level entry", () => {
     await seed();
     await ev("import_gate", "entry-gate-z1", { from: "bar" }, 2);
     const text = await buildDigest(db, { now, search: async () => [] });
-    expect(text).toContain("**Import gate and level entry** (in people)");
+    expect(text).toContain("**Import gate, level entry and marks** (in people)");
     expect(text).toContain("Import before sign-in: guests pressed it 1 · signed in after 0 (0%)");
   });
 });

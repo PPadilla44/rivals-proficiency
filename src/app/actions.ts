@@ -15,9 +15,11 @@ import {
   deleteAccount,
   getBoard,
   getLink,
+  importMarks,
   linkPlayer,
   markUpdateRequested,
   setLevels,
+  setMark,
   takeScanSlot,
   unlinkPlayer,
   type BoardData,
@@ -80,6 +82,36 @@ export async function importLevelsAction(updates: unknown) {
     await setLevels(getDb(), userId, updatesSchema.parse(updates), { onlyIfMissing: true, learnRate: false });
     return "Imported the levels from this device.";
   });
+}
+
+/** Mark a hero as one to focus on or skip, or clear the mark. Saved on its own, apart from the level saves. */
+export async function setMarkAction(heroId: unknown, mark: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const userId = await requireUserId();
+    const parsed = z.object({ heroId: z.string().max(64), mark: z.enum(["focus", "skip"]).nullable() }).parse({ heroId, mark });
+    await setMark(getDb(), userId, parsed.heroId, parsed.mark);
+    return { ok: true };
+  } catch (e) {
+    if (e instanceof z.ZodError) return { ok: false, error: "That mark looks invalid." };
+    if (e instanceof Error && e.message.startsWith("Sign in")) return { ok: false, error: e.message };
+    console.error(e);
+    await reportServerError(e);
+    return { ok: false, error: "Something went wrong saving that. Try again." };
+  }
+}
+
+/** Copy marks from a guest session on this device, never overwriting saved ones. */
+export async function importMarksAction(marks: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const userId = await requireUserId();
+    await importMarks(getDb(), userId, marks);
+    return { ok: true };
+  } catch (e) {
+    if (e instanceof Error && e.message.startsWith("Sign in")) return { ok: false, error: e.message };
+    console.error(e);
+    await reportServerError(e);
+    return { ok: false, error: "Something went wrong saving that. Try again." };
+  }
 }
 
 /** Link and sync are behind the playtime sync flag on the server too, not only hidden in the UI. */

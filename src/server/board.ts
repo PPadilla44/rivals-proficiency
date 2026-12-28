@@ -1,8 +1,9 @@
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "@/db/schema";
-import { heroLevels, heroPlaytime, playerLinks, screenshotScans, users } from "@/db/schema";
+import { heroLevels, heroMarks, heroPlaytime, playerLinks, screenshotScans, users } from "@/db/schema";
 import { isHeroId } from "@/lib/heroes";
+import { cleanMarks, isMark, type Mark, type Marks } from "@/lib/marks";
 import { blendRate, clampLevel, observedRate } from "@/lib/proficiency";
 import type { PlayerStats } from "@/lib/rivals-api";
 
@@ -13,6 +14,8 @@ export type AnyDb = PgDatabase<PgQueryResultHKT, typeof schema, any>;
 export type BoardData = {
   levels: Record<string, { level: number; baselinePlaytimeSec: number | null; approx?: boolean }>;
   playtime: Record<string, number>;
+  /** The player's private focus and skip marks. Only the signed-in board loads them; they are not on public boards. */
+  marks: Marks;
   link: {
     rivalsUid: string;
     rivalsName: string;
@@ -22,10 +25,11 @@ export type BoardData = {
 };
 
 export async function getBoard(db: AnyDb, userId: string): Promise<BoardData> {
-  const [levels, playtime, links] = await Promise.all([
+  const [levels, playtime, links, marks] = await Promise.all([
     db.select().from(heroLevels).where(eq(heroLevels.userId, userId)),
     db.select().from(heroPlaytime).where(eq(heroPlaytime.userId, userId)),
     db.select().from(playerLinks).where(eq(playerLinks.userId, userId)),
+    db.select().from(heroMarks).where(eq(heroMarks.userId, userId)),
   ]);
   const link = links[0];
   return {
@@ -33,6 +37,7 @@ export async function getBoard(db: AnyDb, userId: string): Promise<BoardData> {
       levels.map((r) => [r.heroId, { level: r.level, baselinePlaytimeSec: r.baselinePlaytimeSec, approx: r.approx }]),
     ),
     playtime: Object.fromEntries(playtime.map((r) => [r.heroId, r.playtimeSec])),
+    marks: cleanMarks(Object.fromEntries(marks.map((r) => [r.heroId, r.mark]))),
     link: link
       ? {
           rivalsUid: link.rivalsUid,
@@ -42,6 +47,27 @@ export async function getBoard(db: AnyDb, userId: string): Promise<BoardData> {
         }
       : null,
   };
+}
+
+/** Sets a hero's mark, or clears it with null. A made-up hero or mark is ignored. */
+export async function setMark(db: AnyDb, userId: string, heroId: string, mark: Mark | null): Promise<void> {
+  if (!isHeroId(heroId)) return;
+  if (mark === null) {
+    await db.delete(heroMarks).where(and(eq(heroMarks.userId, userId), eq(heroMarks.heroId, heroId)));
+    return;
+  }
+  if (!isMark(mark)) return;
+  await db
+    .insert(heroMarks)
+    .values({ userId, heroId, mark })
+    .onConflictDoUpdate({ target: [heroMarks.userId, heroMarks.heroId], set: { mark, setAt: new Date() } });
+}
+
+/** Marks carried over from a guest session on this device. A hero that already has a saved mark keeps it. */
+export async function importMarks(db: AnyDb, userId: string, marks: unknown): Promise<void> {
+  const rows = Object.entries(cleanMarks(marks)).map(([heroId, mark]) => ({ userId, heroId, mark }));
+  if (!rows.length) return;
+  await db.insert(heroMarks).values(rows).onConflictDoNothing();
 }
 
 /** `approx`: only the rank is known (a screenshot import); such levels never train the earn rate. */

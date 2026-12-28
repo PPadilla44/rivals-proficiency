@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { Mark } from "@/lib/marks";
 import type { Role } from "@/lib/heroes";
 import { MAX_LEVEL, RANKS } from "@/lib/proficiency";
 
@@ -250,5 +251,40 @@ export function CameraIcon() {
       <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
       <circle cx="12" cy="13" r="3.5" />
     </svg>
+  );
+}
+
+export type MarkHandler = (heroId: string, mark: Mark, from: "card" | "list", via?: "buttons" | "sheet") => void;
+
+/** Two private marks per hero: focus (working on it, the top card prefers it) and skip (never suggest it). Tapping the active one clears it. */
+export function MarkButtons({ id, name, mark, from, onMark }: { id: string; name: string; mark: Mark | null; from: "card" | "list"; onMark: MarkHandler }) {
+  return (
+    <span className="mark-btns">
+      <button
+        type="button"
+        className="mark-btn focus"
+        aria-pressed={mark === "focus"}
+        aria-label={`Focus on ${name}`}
+        title={mark === "focus" ? "Focusing. Tap to clear." : "Focus: the top card shows this hero first"}
+        onClick={() => onMark(id, "focus", from)}
+      >
+        <svg viewBox="0 0 24 24" width="17" height="17" fill={mark === "focus" ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8L12 3.5z" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        className="mark-btn skip"
+        aria-pressed={mark === "skip"}
+        aria-label={`Skip ${name}`}
+        title={mark === "skip" ? "Skipped. Tap to clear." : "Skip: never suggest this hero"}
+        onClick={() => onMark(id, "skip", from)}
+      >
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="8" />
+          <path d="M6.4 17.6l11.2-11.2" />
+        </svg>
+      </button>
+    </span>
   );
 }

@@ -3,20 +3,23 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   importLevelsAction,
+  importMarksAction,
   linkPlayerAction,
+  setMarkAction,
   saveLevelsAction,
   syncAction,
   unlinkPlayerAction,
   type ActionResult,
 } from "@/app/actions";
 import type { BoardData } from "@/server/board";
-import { buildRows, GOALS, SORTS, type Goal, type HeroRow, type Sort } from "@/lib/board-model";
+import { buildRows, GOALS, pinOrder, SORTS, type Goal, type HeroRow, type Sort } from "@/lib/board-model";
 import { CALC_NOTICE_KEY, GUEST_LEVELS_KEY, parseCalcNotice } from "@/lib/guest-board";
+import { GUEST_MARKS_KEY, parseGuestMarks, serializeGuestMarks, toggleMark, type Mark, type Marks } from "@/lib/marks";
 import { HEROES, ROLE_SORT, type Role } from "@/lib/heroes";
 import { CHAMPION, LORD, RANKS, clampLevel, tierOf } from "@/lib/proficiency";
 import AnswerCard from "./AnswerCard";
 import ExactLevels from "./ExactLevels";
-import { CameraIcon } from "./bits";
+import { CameraIcon, type MarkHandler } from "./bits";
 import { HeroCard, HeroLine } from "./HeroViews";
 import { Account } from "./Account";
 import { LS_CARD, ScreenshotImport } from "./ScreenshotImport";
@@ -37,6 +40,7 @@ const ShareSheet = lazy(() => import("./ShareSheet"));
 
 const LS_LEVELS = GUEST_LEVELS_KEY;
 const LS_UI = "proficiency-board-ui";
+const LS_MARKS_HINT = "pb-marks-hint-v1";
 const LS_TIP = "pb-tip-type-level";
 const LS_EXAMPLE_DONE = "pb-example-done";
 const LS_AB_SENT = "pb-ab-example";
@@ -61,7 +65,7 @@ type Props = {
 
 type View = "cards" | "list";
 
-const EMPTY: BoardData = { levels: {}, playtime: {}, link: null };
+const EMPTY: BoardData = { levels: {}, playtime: {}, marks: {}, link: null };
 
 function readLocal(): Record<string, number> {
   try {
@@ -110,6 +114,24 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
   }, [mode]);
   const [busy, setBusy] = useState(false);
   const [guestLevels, setGuestLevels] = useState<Record<string, number>>({});
+  // Private focus and skip marks. A guest's live in this browser; a signed-in player's are saved to the account.
+  const [marks, setMarks] = useState<Marks>(initial?.marks ?? {});
+  const marksRef = useRef<Marks>(initial?.marks ?? {});
+  const [markFor, setMarkFor] = useState<string | null>(null);
+  const [hintSeen, setHintSeen] = useState(true);
+  useEffect(() => {
+    try {
+      setHintSeen(!!localStorage.getItem(LS_MARKS_HINT));
+    } catch {}
+  }, []);
+  const openMarkMenu = useCallback((id: string) => {
+    setMarkFor(id);
+    setHintSeen(true);
+    track("mark_sheet");
+    try {
+      localStorage.setItem(LS_MARKS_HINT, "1");
+    } catch {}
+  }, []);
   const [loadVersion, setLoadVersion] = useState(0);
   const [guestCardHidden, setGuestCardHidden] = useState(false);
   // After an import is saved: ask if it read the heroes right. "right" shows a thank-you with the Ko-fi link.
@@ -158,9 +180,16 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
     setGuestLevels(local);
     if (mode === "guest") setEmptyAtLoad(Object.keys(local).length === 0);
     if (mode === "guest") {
+      let saved: Marks = {};
+      try {
+        saved = parseGuestMarks(localStorage.getItem(GUEST_MARKS_KEY));
+      } catch {}
+      marksRef.current = saved;
+      setMarks(saved);
       setBoard({
         levels: Object.fromEntries(Object.entries(local).map(([id, level]) => [id, { level, baselinePlaytimeSec: null }])),
         playtime: {},
+        marks: {},
         link: null,
       });
       setLoadVersion((v) => v + 1);
@@ -466,6 +495,56 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
     }
   };
 
+  // Tap a mark to set it, tap the same one again to clear it. Shown at once; a signed-in save that fails puts it back.
+  const changeMark = useCallback<MarkHandler>(
+    (heroId, tapped, from, via = "buttons") => {
+      const before = marksRef.current;
+      const next = toggleMark(before[heroId], tapped);
+      const after: Marks = { ...before };
+      if (next) after[heroId] = next;
+      else delete after[heroId];
+      marksRef.current = after;
+      setMarks(after);
+      track("mark_set", { mark: next ?? "clear", from, via });
+      if (mode === "guest") {
+        try {
+          localStorage.setItem(GUEST_MARKS_KEY, serializeGuestMarks(after));
+        } catch {}
+        return;
+      }
+      void setMarkAction(heroId, next).then((res) => {
+        if (res.ok) return;
+        const restored: Marks = { ...marksRef.current };
+        const prev: Mark | undefined = before[heroId];
+        if (prev) restored[heroId] = prev;
+        else delete restored[heroId];
+        marksRef.current = restored;
+        setMarks(restored);
+        setToast({ text: res.error, error: true });
+      });
+    },
+    [mode],
+  );
+
+  // Marks set before signing in come along to the account, and never replace one already saved there.
+  useEffect(() => {
+    if (mode !== "user") return;
+    let saved: Marks = {};
+    try {
+      saved = parseGuestMarks(localStorage.getItem(GUEST_MARKS_KEY));
+    } catch {}
+    if (!Object.keys(saved).length) return;
+    void importMarksAction(saved).then((res) => {
+      if (!res.ok) return;
+      const merged: Marks = { ...saved, ...marksRef.current };
+      marksRef.current = merged;
+      setMarks(merged);
+      try {
+        localStorage.removeItem(GUEST_MARKS_KEY);
+      } catch {}
+    });
+  }, [mode]);
+
   const shownBoard = example ? EXAMPLE_BOARD : board;
   const activeFilters = (role !== "all" ? 1 : 0) + (goal !== "all" ? 1 : 0) + (rank !== null ? 1 : 0);
   const rows = useMemo(
@@ -473,8 +552,9 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
       buildRows(shownBoard.levels, shownBoard.playtime, {
         linked: syncEnabled && !!shownBoard.link,
         pointsPerHour: shownBoard.link?.pointsPerHour ?? null,
+        marks: example ? undefined : marks,
       }),
-    [shownBoard, syncEnabled],
+    [shownBoard, syncEnabled, marks, example],
   );
   useEffect(() => {
     rowsRef.current = rows;
@@ -570,14 +650,15 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
       if (needle && !r.name.toLowerCase().includes(needle) && !(r.aliases ?? []).some((a) => a.toLowerCase().includes(needle))) return false;
       if (role !== "all" && r.role !== role) return false;
       if (rank !== null && tierOf(r.effective) !== rank) return false;
-      return GOALS[goal].test(r.effective);
+      return GOALS[goal].test(r.effective, r.mark);
     });
-    return list.sort(sorter(sort));
+    return pinOrder(list.sort(sorter(sort)));
   }, [rows, q, role, rank, goal, sort]);
 
   // Rows keep their position while you edit; re-sort only when the view or
   // the data source changes (filters, sort, a sync, a page load).
-  const viewKey = `${q}|${role}|${rank}|${goal}|${sort}|${mode}|${loadVersion}|${example}`;
+  const marksKey = Object.entries(marks).sort().join(",");
+  const viewKey = `${q}|${role}|${rank}|${goal}|${sort}|${mode}|${loadVersion}|${example}|${marksKey}`;
   const [frozen, setFrozen] = useState<{ key: string; order: string[] }>({ key: "", order: [] });
   if (frozen.key !== viewKey) setFrozen({ key: viewKey, order: visible.map((r) => r.id) });
   const byId = new Map(visible.map((r) => [r.id, r]));
@@ -957,7 +1038,7 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
       {view === "cards" ? (
         <section className="grid" aria-label="Heroes">
           {shown.length ? (
-            shown.map((r) => <HeroCard key={r.id} row={r} portrait={portraits[r.id]} onLevel={setLevel} />)
+            shown.map((r) => <HeroCard key={r.id} row={r} portrait={portraits[r.id]} onLevel={setLevel} onMark={example ? undefined : changeMark} />)
           ) : (
             <div className="noresults">No heroes match these filters.</div>
           )}
@@ -978,8 +1059,9 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
               Next milestone
             </button>
           </div>
+          {!example && !hintSeen && Object.keys(marks).length === 0 ? <p className="marks-hint">Tip: tap a portrait to focus or skip a hero.</p> : null}
           {shown.length ? (
-            shown.map((r) => <HeroLine key={r.id} row={r} portrait={portraits[r.id]} onLevel={setLevel} />)
+            shown.map((r) => <HeroLine key={r.id} row={r} portrait={portraits[r.id]} onLevel={setLevel} onMark={example ? undefined : changeMark} onMarkMenu={example ? undefined : openMarkMenu} />)
           ) : (
             <div className="noresults">No heroes match these filters.</div>
           )}
@@ -988,6 +1070,30 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
 
       </div>
       </div>
+
+      {markFor ? (
+        (() => {
+          const hero = rows.find((r) => r.id === markFor);
+          if (!hero) return null;
+          const pick = (m: Mark) => {
+            changeMark(hero.id, m, "list", "sheet");
+            setMarkFor(null);
+          };
+          return (
+            <Dialog title={hero.name} onClose={() => setMarkFor(null)}>
+              <div className="mark-sheet">
+                <p>Only you see these. Focus puts the hero first in your list and top card. Skip moves it to the bottom and never suggests it.</p>
+                <button type="button" className="btn" aria-pressed={hero.mark === "focus"} onClick={() => pick("focus")}>
+                  <span aria-hidden="true">★</span> {hero.mark === "focus" ? "Focusing (tap to clear)" : "Focus"}
+                </button>
+                <button type="button" className="btn" aria-pressed={hero.mark === "skip"} onClick={() => pick("skip")}>
+                  <span aria-hidden="true">⊘</span> {hero.mark === "skip" ? "Skipped (tap to clear)" : "Skip"}
+                </button>
+              </div>
+            </Dialog>
+          );
+        })()
+      ) : null}
 
       {filtersOpen ? (
         <Dialog title="Filter" onClose={() => setFiltersOpen(false)} footer={<button type="button" className="btn primary" onClick={() => setFiltersOpen(false)}>Show {shown.length} heroes</button>}>

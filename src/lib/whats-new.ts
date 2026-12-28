@@ -11,6 +11,11 @@ export type WhatsNewEntry = {
  */
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    date: "2026-12-25",
+    title: "Focus and skip",
+    text: "Tap the star on a hero to focus on it: the top card shows your focus heroes first. Tap the slashed circle to skip a hero you decided against, so it stops showing up as a suggestion. Both are private, and there are new Focus and Skipped filters.",
+  },
+  {
     date: "2026-12-11",
     title: "Dracula and Season 11.5",
     text: "Dracula (Vanguard) is on the board, so you can set his level from the first minute of the season.",

@@ -1,8 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { CHAMPION, LORD, formatHours, tierOf } from "@/lib/proficiency";
-import type { HeroRow } from "@/lib/board-model";
+import { LORD, formatHours, tierOf } from "@/lib/proficiency";
+import { pickAnswer, type HeroRow } from "@/lib/board-model";
 import { Portrait, RankBadge, portraitTier, tierColor } from "./bits";
 
 type Props = {
@@ -31,15 +31,7 @@ type Props = {
  * when the answer appears or changes.
  */
 export default function AnswerCard({ rows, linked, kind, anyLevel, fromSample, onEnter, onSignIn, actions, portraits }: Props) {
-  const started = rows.filter((r) => r.effective > 1);
-  const toLord = started
-    .filter((r) => r.effective < LORD)
-    .sort((a, b) => b.effective - a.effective || (a.hoursToNext ?? 0) - (b.hoursToNext ?? 0));
-  const toChamp = started
-    .filter((r) => r.effective >= LORD && r.effective < CHAMPION)
-    .sort((a, b) => b.effective - a.effective || (a.hoursToNext ?? 0) - (b.hoursToNext ?? 0));
-  const target = toLord.length ? LORD : CHAMPION;
-  const hero = toLord[0] ?? toChamp[0] ?? null;
+  const { hero, target, focused } = pickAnswer(rows);
   const lordPlus = rows.filter((r) => r.effective >= LORD).length;
   const goal = target === LORD ? "Lord" : "Champion";
   // A screenshot import only knows the rank, so the level shown is the lowest it could be.
@@ -51,6 +43,7 @@ export default function AnswerCard({ rows, linked, kind, anyLevel, fromSample, o
       <div className="answer-main">
         <p className="answer-label">
           {kind === "sample" ? <span className="answer-tag">Sample</span> : null}
+          {focused ? <span className="answer-tag">Focus</span> : null}
           {hero ? `Closest to ${target === LORD ? "Lord" : "Champion"}` : "Closest to Lord"}
         </p>
         {hero ? (

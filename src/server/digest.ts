@@ -6,7 +6,7 @@ import { SPOTLIGHT_HERO } from "@/lib/site";
 import { SITE_URL } from "@/lib/site-url";
 import { getProblems, sendWebhook, type Send } from "./alerts";
 import { countScans, type AnyDb } from "./board";
-import { SERVER_VISITOR, getEntryTracking, getReferrers, getStats, recordEvent, type EntryTracking } from "./events";
+import { SERVER_VISITOR, getEntryTracking, getMarkUsage, getReferrers, getStats, recordEvent, type EntryTracking, type MarkUsage } from "./events";
 import { searchSection } from "./search-console";
 import { boardLinkLine, getBoardLinkStats } from "./board-link-stats";
 import { countFeedback, countFeedbackOpens, type FeedbackCounts } from "./feedback";
@@ -64,6 +64,8 @@ export type Engagement = {
   shareBy: { share: number; save: number; copy: number };
   /** Guests who pressed Import before signing in, and who used the typing or holding shortcuts, in people. */
   entry: EntryTracking;
+  /** The focus and skip marks, in people. */
+  marks: MarkUsage;
 };
 
 /** "Could share 5 · opened 2 (button 1, nudge 1, idle nudge 0) · shared 1 (share sheet 1, saved 0, copied 0)". Visitors, except the ways, which count pictures. */
@@ -86,6 +88,13 @@ export function importCheckLine(right: number, off: number, saves: number): stri
   // Saves and answers are counted differently (events versus people), so never show a negative.
   const quiet = Math.max(0, saves - right - off);
   return `${lead} looks right ${right} · something's off ${off}${quiet ? ` · ${quiet} of ${saves} saves had no answer` : ""}`;
+}
+
+/** Two lines: how many people used the focus and skip marks, and whether they came from the buttons or the phone sheet. */
+export function markLines(m: MarkUsage): string[] {
+  const how = `Marks from: buttons ${m.viaButtons} · phone sheet ${m.viaSheet} · opened the sheet ${m.sheetOpened}`;
+  if (!m.people) return [m.sheetOpened ? `Focus and skip marks: no one has used them · ${how.replace("Marks from: ", "")}` : "Focus and skip marks: no one has used them"];
+  return [`Focus and skip marks: used by ${m.people} · focus ${m.focus} · skip ${m.skip} · cleared ${m.cleared}`, how];
 }
 
 /** Two lines: guests pressing Import (which sends them to sign in), and the level-entry shortcuts. */
@@ -194,6 +203,7 @@ export async function getEngagement(db: AnyDb, since: Date, until: Date): Promis
     shareDone: num(i?.share_done),
     shareBy: { share: num(i?.share_by_share), save: num(i?.share_by_save), copy: num(i?.share_by_copy) },
     entry: await getEntryTracking(db, since, until),
+    marks: await getMarkUsage(db, since, until),
   };
 }
 
@@ -426,8 +436,9 @@ export async function buildDigest(
     `**Calculator**`,
     `Opened by ${eng.calcViews} · used by ${eng.calcUses}`,
     ``,
-    `**Import gate and level entry** (in people)`,
+    `**Import gate, level entry and marks** (in people)`,
     ...entryLines(eng.entry),
+    ...markLines(eng.marks),
     ``,
     `**Feedback**`,
     feedbackLine(notes, notesOpened),

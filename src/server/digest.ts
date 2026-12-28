@@ -6,7 +6,7 @@ import { SPOTLIGHT_HERO } from "@/lib/site";
 import { SITE_URL } from "@/lib/site-url";
 import { getProblems, sendWebhook, type Send } from "./alerts";
 import { countScans, type AnyDb } from "./board";
-import { SERVER_VISITOR, getEntryTracking, getGoalTest, getMarkUsage, getReferrers, getStats, recordEvent, type EntryTracking, type GoalCounts, type GoalTest, type MarkUsage } from "./events";
+import { SERVER_VISITOR, getEntryTracking, getMarkUsage, getReferrers, getStats, recordEvent, type EntryTracking, type MarkUsage } from "./events";
 import { searchSection } from "./search-console";
 import { boardLinkLine, getBoardLinkStats } from "./board-link-stats";
 import { countFeedback, countFeedbackOpens, type FeedbackCounts } from "./feedback";
@@ -62,8 +62,6 @@ export type Engagement = {
   shareOpensBy: { button: number; nudge: number; idle: number };
   shareDone: number;
   shareBy: { share: number; save: number; copy: number };
-  /** The weekly-goal test: the line shown on the calculator and the board, in people. */
-  goal: GoalTest;
   /** Guests who pressed Import before signing in, and who used the typing or holding shortcuts, in people. */
   entry: EntryTracking;
   /** The focus and skip marks, in people. */
@@ -90,18 +88,6 @@ export function importCheckLine(right: number, off: number, saves: number): stri
   // Saves and answers are counted differently (events versus people), so never show a negative.
   const quiet = Math.max(0, saves - right - off);
   return `${lead} looks right ${right} · something's off ${off}${quiet ? ` · ${quiet} of ${saves} saves had no answer` : ""}`;
-}
-
-/** "Calculator: seen by 40 · pressed 4 (10%) · yes 1 · only if free 2 · no 0", or "not shown yet". */
-export function goalSpotLine(label: string, c: GoalCounts): string {
-  if (!c.seen && !c.pressed) return `${label}: not shown yet`;
-  const pct = c.seen ? ` (${Math.round((c.pressed / c.seen) * 100)}%)` : "";
-  return `${label}: seen by ${c.seen} · pressed ${c.pressed}${pct} · yes ${c.yes} · only if free ${c.free} · no ${c.no}`;
-}
-
-/** The two spots of the weekly-goal test, one line each. */
-export function goalLines(g: GoalTest): string[] {
-  return [goalSpotLine("Calculator", g.calc), goalSpotLine("Board", g.board)];
 }
 
 /** One line: how many people used the focus and skip marks. */
@@ -215,7 +201,6 @@ export async function getEngagement(db: AnyDb, since: Date, until: Date): Promis
     shareOpensBy: { button: num(i?.share_open_button), nudge: num(i?.share_open_nudge), idle: num(i?.share_open_idle) },
     shareDone: num(i?.share_done),
     shareBy: { share: num(i?.share_by_share), save: num(i?.share_by_save), copy: num(i?.share_by_copy) },
-    goal: await getGoalTest(db, since, until),
     entry: await getEntryTracking(db, since, until),
     marks: await getMarkUsage(db, since, until),
   };
@@ -449,9 +434,6 @@ export async function buildDigest(
     ``,
     `**Calculator**`,
     `Opened by ${eng.calcViews} · used by ${eng.calcUses}`,
-    ``,
-    `**Weekly goal test** (a line that says "coming soon", then asks about $5 a month)`,
-    ...goalLines(eng.goal),
     ``,
     `**Import gate, level entry and marks** (in people)`,
     ...entryLines(eng.entry),

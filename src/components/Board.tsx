@@ -127,6 +127,7 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
   const openMarkMenu = useCallback((id: string) => {
     setMarkFor(id);
     setHintSeen(true);
+    track("mark_sheet");
     try {
       localStorage.setItem(LS_MARKS_HINT, "1");
     } catch {}
@@ -496,7 +497,7 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
 
   // Tap a mark to set it, tap the same one again to clear it. Shown at once; a signed-in save that fails puts it back.
   const changeMark = useCallback<MarkHandler>(
-    (heroId, tapped, from) => {
+    (heroId, tapped, from, via = "buttons") => {
       const before = marksRef.current;
       const next = toggleMark(before[heroId], tapped);
       const after: Marks = { ...before };
@@ -504,7 +505,7 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
       else delete after[heroId];
       marksRef.current = after;
       setMarks(after);
-      track("mark_set", { mark: next ?? "clear", from });
+      track("mark_set", { mark: next ?? "clear", from, via });
       if (mode === "guest") {
         try {
           localStorage.setItem(GUEST_MARKS_KEY, serializeGuestMarks(after));
@@ -1075,7 +1076,7 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
           const hero = rows.find((r) => r.id === markFor);
           if (!hero) return null;
           const pick = (m: Mark) => {
-            changeMark(hero.id, m, "list");
+            changeMark(hero.id, m, "list", "sheet");
             setMarkFor(null);
           };
           return (

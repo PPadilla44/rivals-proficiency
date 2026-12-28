@@ -90,10 +90,11 @@ export function importCheckLine(right: number, off: number, saves: number): stri
   return `${lead} looks right ${right} · something's off ${off}${quiet ? ` · ${quiet} of ${saves} saves had no answer` : ""}`;
 }
 
-/** One line: how many people used the focus and skip marks. */
+/** Two lines: how many people used the focus and skip marks, and whether they came from the buttons or the phone sheet. */
 export function markLines(m: MarkUsage): string[] {
-  if (!m.people) return ["Focus and skip marks: no one has used them"];
-  return [`Focus and skip marks: used by ${m.people} · focus ${m.focus} · skip ${m.skip} · cleared ${m.cleared}`];
+  const how = `Marks from: buttons ${m.viaButtons} · phone sheet ${m.viaSheet} · opened the sheet ${m.sheetOpened}`;
+  if (!m.people) return [m.sheetOpened ? `Focus and skip marks: no one has used them · ${how.replace("Marks from: ", "")}` : "Focus and skip marks: no one has used them"];
+  return [`Focus and skip marks: used by ${m.people} · focus ${m.focus} · skip ${m.skip} · cleared ${m.cleared}`, how];
 }
 
 /** Two lines: guests pressing Import (which sends them to sign in), and the level-entry shortcuts. */

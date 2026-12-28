@@ -3,7 +3,7 @@ import { events } from "@/db/schema";
 import type { AnyDb } from "./board";
 
 /** Events the site records. Anything else is dropped. */
-export const EVENT_NAMES = ["visit", "level_set", "import_open", "import_read", "import_save", "sign_in", "identify", "ab", "example_start", "calc", "share", "engaged", "problem", "alert_sent", "digest_sent", "indexnow", "feedback_open", "import_check", "kofi_click", "board_view", "board_cta", "board_link", "exact_prompt", "exact_set", "exact_skip", "sign_in_start", "spotlight_set", "import_gate", "level_tip", "mark_set"] as const;
+export const EVENT_NAMES = ["visit", "level_set", "import_open", "import_read", "import_save", "sign_in", "identify", "ab", "example_start", "calc", "share", "engaged", "problem", "alert_sent", "digest_sent", "indexnow", "feedback_open", "import_check", "kofi_click", "board_view", "board_cta", "board_link", "exact_prompt", "exact_set", "exact_skip", "sign_in_start", "spotlight_set", "import_gate", "level_tip", "mark_set", "mark_sheet"] as const;
 export type EventName = (typeof EVENT_NAMES)[number];
 
 export type EventProps = Record<string, string | number | boolean | null>;
@@ -177,7 +177,7 @@ export async function getEntryTracking(db: AnyDb, since: Date, until: Date): Pro
 }
 
 /** People who used the focus and skip marks, in people. */
-export type MarkUsage = { people: number; focus: number; skip: number; cleared: number };
+export type MarkUsage = { people: number; focus: number; skip: number; cleared: number; viaSheet: number; viaButtons: number; sheetOpened: number };
 
 export async function getMarkUsage(db: AnyDb, since: Date, until: Date): Promise<MarkUsage> {
   const rows = await db.execute(sql`
@@ -185,7 +185,12 @@ export async function getMarkUsage(db: AnyDb, since: Date, until: Date): Promise
       count(distinct ${events.visitorId}) as people,
       count(distinct ${events.visitorId}) filter (where ${events.props}->>'mark' = 'focus') as focus,
       count(distinct ${events.visitorId}) filter (where ${events.props}->>'mark' = 'skip') as skip,
-      count(distinct ${events.visitorId}) filter (where ${events.props}->>'mark' = 'clear') as cleared
+      count(distinct ${events.visitorId}) filter (where ${events.props}->>'mark' = 'clear') as cleared,
+      count(distinct ${events.visitorId}) filter (where ${events.props}->>'via' = 'sheet') as via_sheet,
+      count(distinct ${events.visitorId}) filter (where coalesce(${events.props}->>'via', 'buttons') = 'buttons') as via_buttons,
+      (select count(distinct o.visitor_id) from ${events} o
+        where o.name = 'mark_sheet' and o.visitor_id <> ${SERVER_VISITOR}
+          and o.created_at >= ${since.toISOString()}::timestamptz and o.created_at <= ${until.toISOString()}::timestamptz) as sheet_opened
     from ${events}
     where ${events.name} = 'mark_set'
       and ${events.visitorId} <> ${SERVER_VISITOR}
@@ -193,7 +198,7 @@ export async function getMarkUsage(db: AnyDb, since: Date, until: Date): Promise
   `);
   const list = (rows as unknown as { rows?: Record<string, unknown>[] }).rows ?? (rows as unknown as Record<string, unknown>[]);
   const r = list[0] ?? {};
-  return { people: n(r.people), focus: n(r.focus), skip: n(r.skip), cleared: n(r.cleared) };
+  return { people: n(r.people), focus: n(r.focus), skip: n(r.skip), cleared: n(r.cleared), viaSheet: n(r.via_sheet), viaButtons: n(r.via_buttons), sheetOpened: n(r.sheet_opened) };
 }
 
 /** Counts for the last `days` days (UTC). */

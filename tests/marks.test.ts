@@ -175,20 +175,30 @@ describe("saved marks", () => {
 describe("mark usage in the digest", () => {
   const now = new Date("2026-12-25T15:00:00Z");
   const at = (h: number) => new Date(now.getTime() - h * 3_600_000);
-  const ev = (visitorId: string, mark: string, h: number) =>
-    recordEvent(db, { name: "mark_set", visitorId, props: { mark, from: "card", device: "mobile" }, at: at(h) });
+  const ev = (visitorId: string, mark: string, h: number, via?: string) =>
+    recordEvent(db, { name: "mark_set", visitorId, props: { mark, from: "card", device: "mobile", ...(via ? { via } : {}) }, at: at(h) });
+  const open = (visitorId: string, h: number) => recordEvent(db, { name: "mark_sheet", visitorId, props: { device: "mobile" }, at: at(h) });
 
-  it("counts people, not taps", async () => {
+  it("counts people, not taps, and where they came from", async () => {
     await ev("marks-visitor-a1", "focus", 3);
     await ev("marks-visitor-a1", "focus", 2);
     await ev("marks-visitor-a1", "clear", 1);
-    await ev("marks-visitor-b1", "skip", 2);
+    await ev("marks-visitor-b1", "skip", 2, "sheet");
     await ev("marks-visitor-c1", "focus", 40);
-    expect(await getMarkUsage(db, at(24), now)).toEqual({ people: 2, focus: 1, skip: 1, cleared: 1 });
+    await open("marks-visitor-b1", 3);
+    await open("marks-visitor-b1", 2);
+    await open("marks-visitor-d1", 2);
+    await open("marks-visitor-e1", 40);
+    expect(await getMarkUsage(db, at(24), now)).toEqual({ people: 2, focus: 1, skip: 1, cleared: 1, viaSheet: 1, viaButtons: 1, sheetOpened: 2 });
   });
 
   it("reads clearly", () => {
-    expect(markLines({ people: 0, focus: 0, skip: 0, cleared: 0 })).toEqual(["Focus and skip marks: no one has used them"]);
-    expect(markLines({ people: 5, focus: 3, skip: 2, cleared: 1 })).toEqual(["Focus and skip marks: used by 5 · focus 3 · skip 2 · cleared 1"]);
+    const zero = { people: 0, focus: 0, skip: 0, cleared: 0, viaSheet: 0, viaButtons: 0, sheetOpened: 0 };
+    expect(markLines(zero)).toEqual(["Focus and skip marks: no one has used them"]);
+    expect(markLines({ ...zero, sheetOpened: 3 })).toEqual(["Focus and skip marks: no one has used them · buttons 0 · phone sheet 0 · opened the sheet 3"]);
+    expect(markLines({ people: 5, focus: 3, skip: 2, cleared: 1, viaSheet: 2, viaButtons: 3, sheetOpened: 6 })).toEqual([
+      "Focus and skip marks: used by 5 · focus 3 · skip 2 · cleared 1",
+      "Marks from: buttons 3 · phone sheet 2 · opened the sheet 6",
+    ]);
   });
 });

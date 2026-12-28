@@ -254,7 +254,7 @@ export function CameraIcon() {
   );
 }
 
-export type MarkHandler = (heroId: string, mark: Mark, from: "card" | "list") => void;
+export type MarkHandler = (heroId: string, mark: Mark, from: "card" | "list", via?: "buttons" | "sheet") => void;
 
 /** Two private marks per hero: focus (working on it, the top card prefers it) and skip (never suggest it). Tapping the active one clears it. */
 export function MarkButtons({ id, name, mark, from, onMark }: { id: string; name: string; mark: Mark | null; from: "card" | "list"; onMark: MarkHandler }) {

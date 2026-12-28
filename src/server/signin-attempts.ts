@@ -24,6 +24,46 @@ export function signInApp(userAgent: string | null | undefined): SignInApp {
   return "browser";
 }
 
+/** Phone or computer, from the user-agent string. Only this label is stored. */
+export function signInDevice(userAgent: string | null | undefined): "phone" | "computer" {
+  return /Mobi|Android|iPhone|iPad|iPod/i.test(userAgent ?? "") ? "phone" : "computer";
+}
+
+/** What a failed sign-in callback request looked like, reduced to labels. Nothing here identifies a person. */
+export type SignInFailContext = { userAgent: string | null; cookieNames: string[] };
+
+/**
+ * The sign-in cookies Auth.js sets when the button is pressed and reads when the provider sends the player back.
+ * Only the names are checked, never the values. A callback that arrives without them (a different browser, an app
+ * that dropped cookies, a link opened later) cannot finish, which is the usual reason for InvalidCheck and friends.
+ */
+export function hasSignInCookie(names: string[]): boolean {
+  return names.some((n) => /(^|\.)(pkce\.code_verifier|state)$/.test(n));
+}
+
+/** A sign-in failed inside Auth.js. Labels only, never the user agent or cookie values. Never throws. */
+export async function recordSignInFail(
+  db: AnyDb,
+  info: { provider: string | null; type: string },
+  ctx: SignInFailContext | null,
+): Promise<void> {
+  try {
+    await recordEvent(db, {
+      name: "sign_in_fail",
+      visitorId: SERVER_VISITOR,
+      props: {
+        provider: (info.provider ?? "unknown").replace(/[^a-z0-9_-]/gi, "").slice(0, 20) || "unknown",
+        type: info.type.replace(/[^a-z0-9_]/gi, "").slice(0, 30) || "unknown",
+        app: ctx ? signInApp(ctx.userAgent) : "unknown",
+        device: ctx ? signInDevice(ctx.userAgent) : "unknown",
+        cookie: ctx ? (hasSignInCookie(ctx.cookieNames) ? "yes" : "no") : "unknown",
+      },
+    });
+  } catch (e) {
+    console.error("sign-in fail event failed", e);
+  }
+}
+
 /** A sign-in button was pressed. Never throws: recording must not get in the way of signing in. */
 export async function recordSignInStart(db: AnyDb, provider: string, userAgent: string | null | undefined): Promise<void> {
   try {
@@ -46,6 +86,8 @@ export type SignInAttempts = {
   completed: { total: number; newAccounts: number; byProvider: Record<string, number> };
   /** Sign-in failures Auth.js reported, by type (for example InvalidCheck). */
   failures: { total: number; byType: Record<string, number> };
+  /** Where the failures came from, for the ones recorded with context. Rough: one bot can fail many times. */
+  failureContext: { total: number; byApp: Record<string, number>; byDevice: Record<string, number>; byProvider: Record<string, number>; cookie: Record<string, number> };
   /** Attempts with no matching finished sign-in, as a share of attempts. Rough: a retry counts twice. */
   notCompletedShare: number | null;
   /** The share of attempts that started inside Instagram, Facebook, TikTok or another app's embedded browser. */
@@ -75,6 +117,7 @@ export async function getSignInAttempts(db: AnyDb, range: DashRange, now = new D
     attempts: { total: 0, byProvider: {}, byApp: {} },
     completed: { total: 0, newAccounts: 0, byProvider: {} },
     failures: { total: 0, byType: {} },
+    failureContext: { total: 0, byApp: {}, byDevice: {}, byProvider: {}, cookie: {} },
     notCompletedShare: null,
     inAppShare: null,
   };
@@ -104,6 +147,21 @@ export async function getSignInAttempts(db: AnyDb, range: DashRange, now = new D
       // The problem's key is "sign_in_error:<provider>:<Type>", so the third part is the Auth.js error type.
       add(out.failures.byType, typeof r.err === "string" ? r.err : "unknown", n);
     }
+  }
+  const ctxRes = await db.execute(sql`
+    select props->>'app' as app, props->>'device' as device, props->>'provider' as provider, props->>'cookie' as cookie, count(*)::int as n
+    from ${events}
+    where name = 'sign_in_fail' and created_at >= ${since}::timestamptz and created_at <= ${end}::timestamptz
+    group by 1, 2, 3, 4
+  `);
+  for (const r of rowsOf(ctxRes)) {
+    const n = Number(r.n ?? 0);
+    const c = out.failureContext;
+    c.total += n;
+    add(c.byApp, typeof r.app === "string" ? r.app : "unknown", n);
+    add(c.byDevice, typeof r.device === "string" ? r.device : "unknown", n);
+    add(c.byProvider, typeof r.provider === "string" ? r.provider : "unknown", n);
+    add(c.cookie, typeof r.cookie === "string" ? r.cookie : "unknown", n);
   }
   out.days = [...perDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, v]) => ({ day, ...v }));
   const inApp = (out.attempts.byApp.instagram ?? 0) + (out.attempts.byApp.facebook ?? 0) + (out.attempts.byApp.tiktok ?? 0) + (out.attempts.byApp.discord ?? 0) + (out.attempts.byApp.other_app ?? 0);

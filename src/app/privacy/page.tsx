@@ -20,7 +20,7 @@ export default async function PrivacyPage() {
         <div>
           <h1 className="page-title">Privacy</h1>
           <p className="sub">
-            Updated December 27, 2026. Short version: only what the board
+            Updated December 28, 2026. Short version: only what the board
             needs, never sold.
           </p>
         </div>
@@ -109,6 +109,8 @@ export default async function PrivacyPage() {
           When you press a sign-in button, the server also counts that press
           with the provider you chose and a rough label for the kind of browser
           (for example an app&apos;s built-in browser such as Instagram&apos;s).
+          If a sign-in then fails, the same label, whether it was a phone or
+          a computer and whether the sign-in cookie was present are counted too (cookie names only, never their contents).
           It does not keep your browser&apos;s full identifier, and the count
           is not tied to you or your account. I use it to tell whether sign-in
           problems come from my code or from apps that block sign-in.

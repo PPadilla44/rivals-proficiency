@@ -1,10 +1,12 @@
 import NextAuth from "next-auth";
 import { after } from "next/server";
+import { headers } from "next/headers";
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
 import { getDb } from "@/db";
 import { accounts, sessions, users, verificationTokens } from "@/db/schema";
 import { SERVER_VISITOR, recordEvent } from "@/server/events";
 import { noteProviderAnswer, reportAuthError } from "@/server/report-error";
+import type { SignInFailContext } from "@/server/signin-attempts";
 import { DISCORD_ISSUER, buildProviders } from "@/lib/auth-providers";
 
 // Only offer providers that are configured, so one is enough to run.
@@ -21,6 +23,25 @@ export const providerList = providers.map((p) => {
  * three are set, the site runs in guest mode instead of erroring.
  */
 export const authConfigured = Boolean(process.env.DATABASE_URL && process.env.AUTH_SECRET && providers.length);
+
+/**
+ * What the failing request looked like: the user-agent (turned into a label later) and the names of its cookies.
+ * headers() has to be called while the request is still running, so this starts the read at once and hands back
+ * a promise. Outside a request it resolves to null.
+ */
+function failContext(): Promise<SignInFailContext | null> {
+  try {
+    return headers().then(
+      (h) => ({
+        userAgent: h.get("user-agent"),
+        cookieNames: (h.get("cookie") ?? "").split(";").map((c) => c.split("=")[0].trim()).filter(Boolean),
+      }),
+      () => null,
+    );
+  } catch {
+    return Promise.resolve(null);
+  }
+}
 
 export const { handlers, auth, signIn, signOut } = NextAuth(() => ({
   adapter: DrizzleAdapter(getDb(), {
@@ -39,10 +60,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth(() => ({
     debug: (message, metadata) => noteProviderAnswer(message, metadata),
     error: (error) => {
       // after() keeps the function alive until the alert is sent; outside a request it throws, so send directly.
+      const ctx = failContext();
       try {
-        after(() => reportAuthError(error));
+        after(async () => reportAuthError(error, await ctx));
       } catch {
-        void reportAuthError(error);
+        void ctx.then((c) => reportAuthError(error, c));
       }
     },
   },

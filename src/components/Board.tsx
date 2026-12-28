@@ -40,6 +40,7 @@ const ShareSheet = lazy(() => import("./ShareSheet"));
 
 const LS_LEVELS = GUEST_LEVELS_KEY;
 const LS_UI = "proficiency-board-ui";
+const LS_MARKS_HINT = "pb-marks-hint-v1";
 const LS_TIP = "pb-tip-type-level";
 const LS_EXAMPLE_DONE = "pb-example-done";
 const LS_AB_SENT = "pb-ab-example";
@@ -116,6 +117,20 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
   // Private focus and skip marks. A guest's live in this browser; a signed-in player's are saved to the account.
   const [marks, setMarks] = useState<Marks>(initial?.marks ?? {});
   const marksRef = useRef<Marks>(initial?.marks ?? {});
+  const [markFor, setMarkFor] = useState<string | null>(null);
+  const [hintSeen, setHintSeen] = useState(true);
+  useEffect(() => {
+    try {
+      setHintSeen(!!localStorage.getItem(LS_MARKS_HINT));
+    } catch {}
+  }, []);
+  const openMarkMenu = useCallback((id: string) => {
+    setMarkFor(id);
+    setHintSeen(true);
+    try {
+      localStorage.setItem(LS_MARKS_HINT, "1");
+    } catch {}
+  }, []);
   const [loadVersion, setLoadVersion] = useState(0);
   const [guestCardHidden, setGuestCardHidden] = useState(false);
   // After an import is saved: ask if it read the heroes right. "right" shows a thank-you with the Ko-fi link.
@@ -1043,8 +1058,9 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
               Next milestone
             </button>
           </div>
+          {!example && !hintSeen && Object.keys(marks).length === 0 ? <p className="marks-hint">Tip: tap a portrait to focus or skip a hero.</p> : null}
           {shown.length ? (
-            shown.map((r) => <HeroLine key={r.id} row={r} portrait={portraits[r.id]} onLevel={setLevel} onMark={example ? undefined : changeMark} />)
+            shown.map((r) => <HeroLine key={r.id} row={r} portrait={portraits[r.id]} onLevel={setLevel} onMark={example ? undefined : changeMark} onMarkMenu={example ? undefined : openMarkMenu} />)
           ) : (
             <div className="noresults">No heroes match these filters.</div>
           )}
@@ -1053,6 +1069,30 @@ export function Board({ mode, initial, signInSlot, portraits, screenshotImport, 
 
       </div>
       </div>
+
+      {markFor ? (
+        (() => {
+          const hero = rows.find((r) => r.id === markFor);
+          if (!hero) return null;
+          const pick = (m: Mark) => {
+            changeMark(hero.id, m, "list");
+            setMarkFor(null);
+          };
+          return (
+            <Dialog title={hero.name} onClose={() => setMarkFor(null)}>
+              <div className="mark-sheet">
+                <p>Only you see these. Focus puts the hero first in your list and top card. Skip moves it to the bottom and never suggests it.</p>
+                <button type="button" className="btn" aria-pressed={hero.mark === "focus"} onClick={() => pick("focus")}>
+                  <span aria-hidden="true">★</span> {hero.mark === "focus" ? "Focusing (tap to clear)" : "Focus"}
+                </button>
+                <button type="button" className="btn" aria-pressed={hero.mark === "skip"} onClick={() => pick("skip")}>
+                  <span aria-hidden="true">⊘</span> {hero.mark === "skip" ? "Skipped (tap to clear)" : "Skip"}
+                </button>
+              </div>
+            </Dialog>
+          );
+        })()
+      ) : null}
 
       {filtersOpen ? (
         <Dialog title="Filter" onClose={() => setFiltersOpen(false)} footer={<button type="button" className="btn primary" onClick={() => setFiltersOpen(false)}>Show {shown.length} heroes</button>}>

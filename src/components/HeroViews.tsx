@@ -74,7 +74,7 @@ function RankOnly({ row }: { row: HeroRow }) {
   );
 }
 
-type Props = { row: HeroRow; portrait?: string; onLevel: LevelHandler; onMark?: MarkHandler };
+type Props = { row: HeroRow; portrait?: string; onLevel: LevelHandler; onMark?: MarkHandler; onMarkMenu?: (heroId: string) => void };
 
 /** Card: portrait up top (gold for Lord and up, animated for Champion), rank, big level, progress. */
 export const HeroCard = memo(function HeroCard({ row, portrait, onLevel, onMark }: Props) {
@@ -102,14 +102,24 @@ export const HeroCard = memo(function HeroCard({ row, portrait, onLevel, onMark 
 });
 
 /** Compact row for fast editing. */
-export const HeroLine = memo(function HeroLine({ row, portrait, onLevel, onMark }: Props) {
+export const HeroLine = memo(function HeroLine({ row, portrait, onLevel, onMark, onMarkMenu }: Props) {
   const t = tierOf(row.effective);
   return (
     <div className={`hero${row.mark ? ` marked-${row.mark}` : ""}`}>
       <div className="name">
-        <Portrait heroId={row.id} name={row.name} role={row.role} tier={portraitTier(t)} fallbackSrc={portrait} variant="thumb" />
+        {onMarkMenu ? (
+          <button type="button" className="thumb-btn" aria-label={`Focus or skip ${row.name}`} onClick={() => onMarkMenu(row.id)}>
+            <Portrait heroId={row.id} name={row.name} role={row.role} tier={portraitTier(t)} fallbackSrc={portrait} variant="thumb" />
+          </button>
+        ) : (
+          <Portrait heroId={row.id} name={row.name} role={row.role} tier={portraitTier(t)} fallbackSrc={portrait} variant="thumb" />
+        )}
         <span className="name-text">
-          <span>{row.name}</span>
+          <span>
+            {row.name}
+            {row.mark === "focus" ? <span className="mark-flag focus" role="img" aria-label="Focus">★</span> : null}
+            {row.mark === "skip" ? <span className="mark-flag skip">Skipped</span> : null}
+          </span>
           <span className={`role role-${row.role}`}>{ROLE_LABEL[row.role]}</span>
           <RankOnly row={row} />
           <Estimate row={row} onLevel={onLevel} />

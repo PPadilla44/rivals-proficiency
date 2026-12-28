@@ -327,6 +327,16 @@ html[data-saved-board] .start-here, html[data-saved-board] .shot-start.guest, ht
 .mark-btns { display: inline-flex; gap: 6px; flex: none; margin-left: auto; }
 .card-art .mark-btns { position: absolute; z-index: 3; top: 8px; right: 8px; margin-left: 0; }
 .mark-btn { width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 1px solid var(--line-2); background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--ink-3); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.thumb-btn { all: unset; cursor: pointer; flex: none; display: inline-flex; border-radius: 6px; }
+.thumb-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mark-flag { display: none; margin-left: 6px; font-size: 12px; font-weight: 600; }
+.mark-flag.focus { color: var(--gold); }
+.mark-flag.skip { color: var(--ink-3); font-weight: 500; }
+.marks-hint { display: none; margin: 0; padding: 8px 14px; font-size: 12.5px; color: var(--ink-3); border-bottom: 1px solid var(--line); }
+.mark-sheet { display: flex; flex-direction: column; gap: 10px; }
+.mark-sheet .btn { justify-content: flex-start; gap: 10px; min-height: 48px; font-size: 15px; }
+.mark-sheet .btn[aria-pressed="true"] { border-color: var(--gold); }
+.mark-sheet p { margin: 0 0 4px; font-size: 13px; color: var(--ink-3); }
 .mark-btn:hover { color: var(--ink); border-color: var(--ink-3); }
 .mark-btn:focus-visible { outline: 2px solid var(--focus); }
 .mark-btn.focus[aria-pressed="true"] { background: var(--gold); border-color: var(--gold); color: #3a2800; }
@@ -343,9 +353,11 @@ html[data-saved-board] .start-here, html[data-saved-board] .shot-start.guest, ht
   .hero .rank { grid-area: rank; font-size: 13px; }
   .hero .lvl, .hero .lvl-static { grid-area: lvl; }
   .hero .prog { grid-area: prog; }
-  /* Marks stack at the right edge so the name keeps its width, and names wrap between words. */
-  .hero .name { gap: 10px; }
-  .hero .name .mark-btns { flex-direction: column; gap: 6px; }
+  /* Phones set marks from the sheet behind the portrait, so the row stays clean. */
+  .hero .name { gap: 12px; }
+  .hero .name .mark-btns { display: none; }
+  .mark-flag { display: inline; }
+  .marks-hint { display: block; }
   .hero .name-text { overflow-wrap: break-word; word-break: normal; }
   .hero .lvl button { width: 44px; height: 44px; }
   .hero .lvl input { height: 44px; width: 46px; font-size: 16px; }

@@ -7,7 +7,7 @@ import { FEEDBACK_URL } from "@/lib/site";
 export const metadata: Metadata = {
   title: "Privacy",
   description:
-    "What Proficiency Board stores about you, why, and how to delete it.",
+    "What Proficiency Board stores when you sign in, import screenshots or use it as a guest, which services handle it, and how to delete your account and data.",
   alternates: { canonical: "/privacy" },
 };
 

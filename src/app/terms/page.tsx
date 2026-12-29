@@ -4,7 +4,7 @@ import { FEEDBACK_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Terms of use",
-  description: "The terms for using Proficiency Board, a free fan-made Marvel Rivals proficiency tracker.",
+  description: "Terms for Proficiency Board, a free fan-made Marvel Rivals tracker: fair use, accuracy of estimates, accounts, and no affiliation with Marvel or NetEase.",
   alternates: { canonical: "/terms" },
 };
 

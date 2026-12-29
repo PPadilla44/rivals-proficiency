@@ -4,7 +4,7 @@ import { WHATS_NEW, formatWhatsNewDate } from "@/lib/whats-new";
 
 export const metadata: Metadata = {
   title: "What's new",
-  description: "Recent changes to Proficiency Board, newest first.",
+  description: "See what changed on Proficiency Board, the free Marvel Rivals proficiency tracker: new heroes, season updates, screenshot import and board improvements.",
   alternates: { canonical: "/whats-new" },
 };
 

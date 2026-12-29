@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "@/db/schema";
 import type { AnyDb } from "@/server/board";
-import { getProblems, reportProblem } from "@/server/alerts";
+import { dbReason, getProblems, reportProblem, resetDbDownAlert } from "@/server/alerts";
 import { isBudgetError } from "@/lib/vision";
 
 let db: AnyDb;
@@ -67,5 +67,58 @@ describe("test alert", () => {
     const { sendTestAlert } = await import("@/server/alerts");
     await sendTestAlert(send);
     expect(send).toHaveBeenCalledWith(expect.stringContaining("test alert"));
+  });
+});
+
+describe("alerts when the database is down", () => {
+  const quota = Object.assign(new Error("Failed query: insert into event (secret) values ($1)"), {
+    cause: Object.assign(new Error("Your account or project has exceeded the quota. Upgrade your plan to increase limits."), { code: "53000" }),
+  });
+  /** A database that throws on every call, like Neon with its compute allowance used up. */
+  const brokenDb = new Proxy({}, { get: () => () => { throw quota; } }) as unknown as AnyDb;
+  beforeEach(() => resetDbDownAlert());
+
+  it("still posts to the alert channel, once an hour, with the reason", async () => {
+    const send = vi.fn<(content: string) => Promise<void>>(async () => {});
+    expect((await reportProblem(brokenDb, "sign_in_error", "google, SessionTokenError", { now: at(0), send })).alerted).toBe(true);
+    expect(send).toHaveBeenCalledTimes(1);
+    const text = send.mock.calls[0][0];
+    expect(text).toContain("database not reachable");
+    expect(text).toContain("Neon quota exceeded");
+    expect(text).toContain("Sign-in failing (google, SessionTokenError)");
+    // Different problems during the same outage do not each ping.
+    expect((await reportProblem(brokenDb, "page_error", "/ boom", { now: at(5), send })).alerted).toBe(false);
+    expect((await reportProblem(brokenDb, "server_error", "x", { now: at(59), send })).alerted).toBe(false);
+    expect(send).toHaveBeenCalledTimes(1);
+    // An hour later it speaks up again.
+    expect((await reportProblem(brokenDb, "page_error", "/ boom", { now: at(61), send })).alerted).toBe(true);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("never throws, even when the post fails too, and does not leak query text", async () => {
+    const send = vi.fn<(content: string) => Promise<void>>(async () => {
+      throw new Error("webhook 500");
+    });
+    expect((await reportProblem(brokenDb, "server_error", "boom", { now: at(0), send })).alerted).toBe(false);
+    const ok = vi.fn<(content: string) => Promise<void>>(async () => {});
+    resetDbDownAlert();
+    await reportProblem(brokenDb, "server_error", "boom", { now: at(0), send: ok });
+    expect(ok.mock.calls[0][0]).not.toContain("secret");
+    expect(ok.mock.calls[0][0]).not.toContain("insert into");
+  });
+
+  it("does not take the database-down path when the post itself fails on a healthy database", async () => {
+    const send = vi.fn<(content: string) => Promise<void>>(async () => {
+      throw new Error("webhook 500");
+    });
+    expect((await reportProblem(db, "import_failed", "busy", { now: at(0), send })).alerted).toBe(false);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the usual reasons", () => {
+    expect(dbReason(quota)).toContain("Neon quota exceeded");
+    expect(dbReason(Object.assign(new Error("x"), { cause: { code: "28P01", message: "password authentication failed for user" } }))).toContain("password");
+    expect(dbReason(new Error("connect ECONNREFUSED 1.2.3.4:5432"))).toContain("connection");
+    expect(dbReason(new Error("boom"))).toBe("database query failed");
   });
 });

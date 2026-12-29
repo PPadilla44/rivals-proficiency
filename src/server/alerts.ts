@@ -60,6 +60,41 @@ export const sendWebhook: Send = async (content) => {
   if (!res.ok) throw new Error(`alert webhook ${res.status}`);
 };
 
+/**
+ * When the database itself is the problem, the usual alert path (record the problem, look for a recent alert) fails
+ * and nothing gets posted. This remembers, in memory, when the "database not reachable" alert last went out, so it
+ * is still throttled to one an hour per server instance without touching the database.
+ */
+const DB_DOWN_EVERY_MS = 60 * 60_000;
+let lastDbDownAlert = 0;
+
+/** Tests only: forget the last "database not reachable" alert. */
+export function resetDbDownAlert(): void {
+  lastDbDownAlert = 0;
+}
+
+/** A short, safe reason for a database failure, from the error and its causes. Never includes query text or values. */
+export function dbReason(err: unknown): string {
+  const parts: string[] = [];
+  let cur: unknown = err;
+  for (let i = 0; i < 4 && cur; i++) {
+    if (typeof cur === "object") {
+      const o = cur as { message?: unknown; code?: unknown; cause?: unknown };
+      if (typeof o.message === "string") parts.push(o.message);
+      if (typeof o.code === "string") parts.push(o.code);
+      cur = o.cause;
+    } else {
+      parts.push(String(cur));
+      break;
+    }
+  }
+  const text = parts.join(" ");
+  if (/exceeded the quota|\b53000\b/i.test(text)) return "Neon quota exceeded (check usage and plan)";
+  if (/password authentication failed|\b28P01\b/i.test(text)) return "database password rejected (check DATABASE_URL and Neon roles)";
+  if (/ECONNREFUSED|ENOTFOUND|ETIMEDOUT|ECONNRESET|terminat|timeout|timed out|connect/i.test(text)) return "connection to the database failed";
+  return "database query failed";
+}
+
 /** Send a one-off test message to the alert channel. Throws if it fails. */
 export async function sendTestAlert(send: Send = sendWebhook): Promise<void> {
   if (!process.env.ALERT_WEBHOOK_URL && send === sendWebhook) throw new Error("ALERT_WEBHOOK_URL is not set");
@@ -87,6 +122,10 @@ export async function reportProblem(
   // The alert shows a readable message; the stored event keeps a short version.
   const full = detail?.replace(/\s+/g, " ").trim().slice(0, 180) || null;
   const d = full?.slice(0, 40) ?? null;
+  const send = opts.send ?? sendWebhook;
+  // "db" until the alert is ready to post: anything that throws before then is a database problem, and the
+  // post itself must not be retried through the same path.
+  let stage: "db" | "send" = "db";
   try {
     // Event props keep at most 40 characters, so the key must fit or the lookup never matches.
     const key = (
@@ -115,11 +154,30 @@ export async function reportProblem(
 
     await recordEvent(db, { name: "alert_sent", visitorId: SERVER_VISITOR, props: { kind, key }, at: now });
     const text = `⚠️ Proficiency Board: ${PROBLEM_LABEL[kind]}${full ? ` (${full})` : ""}. ${n} in the last hour. ${SITE_URL}/stats`;
-    await (opts.send ?? sendWebhook)(text);
+    stage = "send";
+    await send(text);
     return { alerted: true };
   } catch (e) {
     console.error("reportProblem failed", kind, e);
-    return { alerted: false };
+    if (stage === "send") return { alerted: false };
+    return { alerted: await alertDatabaseDown(e, kind, full, now, send) };
+  }
+}
+
+/**
+ * The database could not record or check the problem, so say so directly. One alert an hour per server instance,
+ * whatever the kind: during an outage every problem fails the same way, and one message is enough.
+ */
+async function alertDatabaseDown(err: unknown, kind: ProblemKind, full: string | null, now: Date, send: Send): Promise<boolean> {
+  if (now.getTime() - lastDbDownAlert < DB_DOWN_EVERY_MS && now.getTime() >= lastDbDownAlert) return false;
+  lastDbDownAlert = now.getTime();
+  try {
+    const text = `🛑 Proficiency Board: database not reachable, ${dbReason(err)}. Signed-in users and tracking are affected and other alerts may not arrive. First problem seen: ${PROBLEM_LABEL[kind]}${full ? ` (${full})` : ""}. ${SITE_URL}/stats`;
+    await send(text);
+    return true;
+  } catch (e) {
+    console.error("database-down alert failed", e);
+    return false;
   }
 }
 

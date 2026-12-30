@@ -6,6 +6,7 @@ import { getBoard } from "@/server/board";
 import { Calculator } from "@/components/Calculator";
 import { hoursText } from "@/lib/calculator";
 import { SITE_URL } from "@/lib/site-url";
+import { socialCards } from "@/lib/social";
 import { DATA_CHECKED, DATA_CHECKED_TEXT, DATA_SEASON } from "@/lib/site";
 import { CHAMPION, DEFAULT_POINTS_PER_HOUR, LORD, pointsBetween } from "@/lib/proficiency";
 
@@ -25,8 +26,7 @@ export const metadata: Metadata = {
   title: { absolute: title },
   description,
   alternates: { canonical: "/calculator" },
-  openGraph: { title, description, url: "/calculator" },
-  twitter: { title, description },
+  ...socialCards(title, description, "/calculator"),
 };
 
 const FAQ: { q: string; a: string }[] = [

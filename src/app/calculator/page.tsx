@@ -16,11 +16,13 @@ const TO_LORD = pointsBetween(1, LORD);
 const TO_CHAMPION = pointsBetween(1, CHAMPION);
 const LORD_TO_CHAMPION = pointsBetween(LORD, CHAMPION);
 
-// Many searchers type "marvel rivals lord calculator", so the title leads with that wording (a result title is cut at
-// about 60 characters). The description below still answers the "how many hours" questions. It was a question-first
-// title until Dec 16, 2026, when Search Console showed about a 1% click rate on the calculator searches.
-const title = "Marvel Rivals Lord & Champion Calculator: Hours Left";
-const description = `How many hours to Lord or Champion? About ${hours(TO_LORD)} to Lord and ${hours(TO_CHAMPION)} to Champion from level 1. Enter a hero's level for the points, hours and date left.`;
+// Searchers type "marvel rivals proficiency calculator" and "lord calculator", so the title carries both words (a result
+// title is cut at about 60 characters). History: a question-first title until Dec 16, 2026, then "Lord & Champion
+// Calculator: Hours Left" (clicks per impression 1.9% before, 1.7% after, with impressions doubling at the same time).
+// Changed again on Dec 30, 2026 to add "proficiency"; compare Search Console on Jan 13, 2027 against that 1.7%.
+// The Champion hours are an estimate (the Lord rate is applied to every level), so the description says so.
+const title = "Marvel Rivals Proficiency Calculator: Hours to Lord";
+const description = `Marvel Rivals proficiency calculator. Enter a hero's level for the points, hours and date left to Lord (about ${hours(TO_LORD)} hours) or Champion (about ${hours(TO_CHAMPION)}, estimated).`;
 
 export const metadata: Metadata = {
   title: { absolute: title },

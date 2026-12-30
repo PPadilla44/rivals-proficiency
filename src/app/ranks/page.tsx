@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { socialCards } from "@/lib/social";
 import Link from "next/link";
 import {
   CHAMPION,
@@ -33,8 +34,7 @@ export const metadata: Metadata = {
   title: { absolute: title },
   description,
   alternates: { canonical: "/ranks" },
-  openGraph: { title, description, url: "/ranks" },
-  twitter: { title, description },
+  ...socialCards(title, description, "/ranks"),
 };
 
 const ROWS = RANKS.map((name, tier) => {
